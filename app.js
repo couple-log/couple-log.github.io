@@ -70,7 +70,7 @@ function placedPhotos(text, count) {
   return out;
 }
 // 評価: 数字・意味の言葉・線
-function rateLabel(r) { var n = Math.round(Number(r) || 0), g = RATE_GUIDE.filter(function(x) { return x[0] === n; })[0]; return g ? g[1] : ''; }
+function rateLabel(r) { var n = Math.min(5, Math.floor(Number(r) || 0)), /* 4.0〜4.9 は 4 の言葉 */ g = RATE_GUIDE.filter(function(x) { return x[0] === n; })[0]; return g ? g[1] : ''; }
 function ratingBlock(r, cls) {
   var n = Number(r) || 0;
   return n > 0 ? '<div class="rb ' + (cls || '') + '" aria-label="評価 ' + n.toFixed(1) + '"><b>' + n.toFixed(1) + '</b><span><em>' + esc(rateLabel(n)) + '</em><i style="--p:' + Math.min(100, n * 20) + '%"></i></span></div>' : '<div class="rb none ' + (cls || '') + '">未評価</div>';
@@ -577,19 +577,34 @@ var FEATURES = { out: false };
 // カテゴリの定義（旧アプリと同じ値。シートに入っている文字列と一致させる）
 var CATS = {
   '日記・日常': { sub: ['日常メモ', '家事・暮らし', 'お出かけ', '購入品', '記念日・イベント', '健康・美容', '仕事・学び', 'その他'], scores: [], prices: [] },
-  'グルメ': { sub: ['和食', '洋食', '中華', 'イタリアン', 'フレンチ', 'ラーメン', '焼肉・ホルモン', '居酒屋', 'カフェ・喫茶', 'カレー', 'アジア・エスニック', 'ファストフード', 'その他'], scores: ['味', 'コスパ', '雰囲気', '接客', 'リピ度'], prices: ['〜1,000円', '1,000〜2,000円', '2,000〜3,000円', '3,000〜5,000円', '5,000〜10,000円', '10,000円〜'] },
-  'スイーツ': { sub: ['ケーキ・洋菓子', '和菓子', 'カフェスイーツ', 'パフェ', 'アイス・ジェラート', 'パン・ベーカリー', 'チョコレート', 'コンビニスイーツ', 'その他'], scores: ['味', '甘さ・バランス', '見た目', 'コスパ', 'リピ度'], prices: ['〜500円', '500〜1,000円', '1,000〜2,000円', '2,000〜3,000円', '3,000円〜'] },
-  'お酒': { sub: ['日本酒', 'ワイン', 'ビール・クラフトビール', 'ウイスキー', '焼酎', 'カクテル・サワー', '果実酒・梅酒', 'バー・居酒屋', 'その他'], scores: ['味・香り', '飲みやすさ', 'コスパ', '余韻', 'リピ度'], prices: ['〜1,000円', '1,000〜2,000円', '2,000〜3,000円', '3,000〜5,000円', '5,000〜10,000円', '10,000円〜'] },
-  '旅行': { sub: ['国内旅行', '海外旅行', '日帰りお出かけ', '温泉・旅館', 'ホテル・宿泊', '観光スポット', 'ドライブ', 'キャンプ・アウトドア', 'その他'], scores: ['景色・体験', '快適さ', 'コスパ', 'アクセス', 'リピ度'], prices: ['〜5,000円', '5,000〜10,000円', '1〜3万円', '3〜5万円', '5〜10万円', '10万円〜'] },
-  'レシピ': { sub: ['主菜（肉）', '主菜（魚）', '副菜', 'ご飯もの', '麺類', '汁物・スープ', 'おつまみ', 'お菓子・デザート', 'パン', 'ドリンク', 'その他'], scores: ['味', '手軽さ', 'コスパ', '見た目', 'リピ度'], prices: ['10分以内', '15分', '30分', '45分', '1時間以上'] },
-  'エンタメ': { sub: ['映画', 'ドラマ', 'アニメ', '本・小説', '漫画', '音楽・ライブ', 'ゲーム', '美術館・展示', '舞台・演劇', 'スポーツ観戦', 'YouTube・動画', 'その他'], scores: ['面白さ・没入感', 'ストーリー・構成', '映像・演出', '余韻', 'おすすめ度'], prices: ['無料', '〜1,000円', '1,000〜2,000円', '2,000〜5,000円', '5,000〜10,000円', '10,000円〜'] }
+  'グルメ': { sub: ['和食', '洋食', '中華', 'イタリアン', 'フレンチ', 'ラーメン', '焼肉・ホルモン', '居酒屋', 'カフェ・喫茶', 'カレー', 'アジア・エスニック', 'ファストフード', 'その他'], scores: ['味', '価格の納得感', '雰囲気・居心地', '接客', '料理の完成度'], prices: ['〜1,000円', '1,000〜2,000円', '2,000〜3,000円', '3,000〜5,000円', '5,000〜10,000円', '10,000円〜'] },
+  'スイーツ': { sub: ['ケーキ・洋菓子', '和菓子', 'カフェスイーツ', 'パフェ', 'アイス・ジェラート', 'パン・ベーカリー', 'チョコレート', 'コンビニスイーツ', 'その他'], scores: ['風味・素材感', '甘さのバランス', '見た目', '価格の納得感', '食感'], prices: ['〜500円', '500〜1,000円', '1,000〜2,000円', '2,000〜3,000円', '3,000円〜'] },
+  'お酒': { sub: ['日本酒', 'ワイン', 'ビール・クラフトビール', 'ウイスキー', '焼酎', 'カクテル・サワー', '果実酒・梅酒', 'バー・居酒屋', 'その他'], scores: ['香り', '味わい', '価格の納得感', '余韻', '奥行き'], prices: ['〜1,000円', '1,000〜2,000円', '2,000〜3,000円', '3,000〜5,000円', '5,000〜10,000円', '10,000円〜'] },
+  '旅行': { sub: ['国内旅行', '海外旅行', '日帰りお出かけ', '温泉・旅館', 'ホテル・宿泊', '観光スポット', 'ドライブ', 'キャンプ・アウトドア', 'その他'], scores: ['景色・見どころ', '快適さ', '価格の納得感', '行きやすさ', '体験・食'], prices: ['〜5,000円', '5,000〜10,000円', '1〜3万円', '3〜5万円', '5〜10万円', '10万円〜'] },
+  'レシピ': { sub: ['主菜（肉）', '主菜（魚）', '副菜', 'ご飯もの', '麺類', '汁物・スープ', 'おつまみ', 'お菓子・デザート', 'パン', 'ドリンク', 'その他'], scores: ['味', '手軽さ', '材料費', '見た目', '栄養バランス'], prices: ['10分以内', '15分', '30分', '45分', '1時間以上'] },
+  'エンタメ': { sub: ['映画', 'ドラマ', 'アニメ', '本・小説', '漫画', '音楽・ライブ', 'ゲーム', '美術館・展示', '舞台・演劇', 'スポーツ観戦', 'YouTube・動画', 'その他'], scores: ['没入感', '内容・構成', '表現・演出', '余韻', '新しさ・発見'], prices: ['無料', '〜1,000円', '1,000〜2,000円', '2,000〜5,000円', '5,000〜10,000円', '10,000円〜'] }
 };
+// 項目別の評価の「5 の目安」。どの項目も 5 に近いほど良い（量や好みの強さではなく、出来の良さを聞く）
+// 列 s1〜s5 の位置は前の項目と近いものに合わせてある（前の記録の値をそのまま読めるように）
+var SCORE_HINTS = {
+  'グルメ': ['料理そのものがとてもおいしい', '払った額に十分見合う（安さではない）', '内装・音・清潔さが心地よく、長居したくなる', '感じがよく、提供の速さや気配りも申し分ない', '見た目・量・温度・品数のバランスがよい'],
+  'スイーツ': ['素材の香りや味がはっきり感じられる', '甘さ・酸味・苦みの調和がよい（甘さの強弱は問わない）', '美しい・心が躍る', '払った額に十分見合う', '口どけ・軽さ・歯ざわりが狙いどおりで心地よい'],
+  'お酒': ['立ち上る香りが豊かで心地よい', '口当たりがよく、全体のバランスがよい（強い・軽いは問わない）', '払った額に十分見合う', '飲んだあとの香りや味が心地よく続く', '複雑さや個性があり、飲むほど発見がある'],
+  '旅行': ['見る価値が大きく、強く心に残る', '宿・設備・混雑・清潔さが快適', '払った額に十分見合う', '移動が楽で、予約や手配もしやすい', 'その土地ならではの体験や食事が充実している'],
+  'レシピ': ['とてもおいしい', '手順が簡単で、洗い物も少ない（時間は所要時間の欄へ）', '安く作れる', '食卓に出して映える', '野菜・たんぱく質などが偏らない'],
+  'エンタメ': ['時間を忘れて引き込まれた', '話・曲・試合の中身がよくできている', '映像・音・演技・演奏の質が高い', '見終わったあとも心に残る', '独自性があり、新しい発見や学びがある']
+};
+// 総合評価 = 付けた項目の平均（小数 1 桁）。1 つも付けていなければ null（そのときは自分で付ける）
+function scoreAvg(v) {
+  var l = [v.s1, v.s2, v.s3, v.s4, v.s5].map(Number).filter(function(n) { return n >= 1 && n <= 5; });
+  return l.length ? Math.round(l.reduce(function(s, n) { return s + n; }, 0) / l.length * 10) / 10 : null;
+}
 // 設定シートの categories で中分類などを足せる
 function cats() {
   var ex = store.st.server.settings.categories;
   if (!ex || typeof ex !== 'object') return CATS;
   var out = {};
-  Object.keys(CATS).concat(Object.keys(ex)).forEach(function(k) { var a = CATS[k] || { sub: [], scores: [], prices: [] }, b = ex[k] || {}; out[k] = { sub: a.sub.concat((b.sub || []).filter(function(s) { return a.sub.indexOf(s) < 0; })), scores: b.scores || a.scores, prices: b.prices || a.prices }; });
+  Object.keys(CATS).concat(Object.keys(ex)).forEach(function(k) { var a = CATS[k] || { sub: [], scores: [], prices: [] }, b = ex[k] || {}; out[k] = { sub: a.sub.concat((b.sub || []).filter(function(s) { return a.sub.indexOf(s) < 0; })), scores: b.scores || a.scores, prices: b.prices || a.prices, own: !!b.scores }; });
   return out;
 }
 function catOf(c) { return cats()[c] || { sub: [], scores: [], prices: [] }; }
@@ -1529,7 +1544,7 @@ function filteredLogs() {
   var l = sortedLogs().filter(function(x) {
     if (LV.cat && x.category !== LV.cat) return false;
     if (LV.sub && x.subCategory !== LV.sub) return false;
-    if (LV.rating && Math.round(x.rating || 0) !== Number(LV.rating)) return false;
+    if (LV.rating && Math.min(5, Math.floor(Number(x.rating) || 0)) !== Number(LV.rating)) return false;
     if (LV.author && x.author !== LV.author) return false;
     if (LV.q[0] === '#') return hasTag(tagsOf('log', x), LV.q.slice(1)) || (LV.typing && matches(tagsOf('log', x).join(' '), LV.q.slice(1)));
     return !LV.q || matches([x.title, x.memo, x.category, x.subCategory, x.address, x.author, tagsOf('log', x).join(' ')].join(' '), LV.q);
@@ -1566,7 +1581,7 @@ RENDER.log = function() {
     '<div class="filters"' + (LV.open ? '' : ' hidden') + '>' +
       '<select data-change="logF" data-k="cat" aria-label="大分類">' + options([['', '大分類']].concat(Object.keys(cats())), LV.cat) + '</select>' +
       '<select data-change="logF" data-k="sub" aria-label="中分類">' + options([['', '中分類']].concat(catOf(LV.cat).sub), LV.sub) + '</select>' +
-      '<select data-change="logF" data-k="rating" aria-label="評価">' + options([['', '評価'], ['5', '5.0'], ['4', '4.0'], ['3', '3.0'], ['2', '2.0'], ['1', '1.0']], LV.rating) + '</select>' +
+      '<select data-change="logF" data-k="rating" aria-label="評価">' + options([['', '評価'], ['5', '5.0'], ['4', '4.0〜4.9'], ['3', '3.0〜3.9'], ['2', '2.0〜2.9'], ['1', '1.0〜1.9']], LV.rating) + '</select>' +
       '<select data-change="logF" data-k="author" aria-label="投稿者">' + options([['', '投稿者']].concat(names()), LV.author) + '</select>' +
       '<select data-change="logF" data-k="sort" aria-label="並べ替え">' + options([['new', '新しい順'], ['old', '古い順'], ['rate', '評価の高い順']], LV.sort) + '</select>' +
       '<button type="button" class="btn small" data-act="logClear">消す</button></div>' +
@@ -1727,6 +1742,13 @@ function formPhotos() { return LF.urls.map(function(u) { return { kind: 'urls', 
 
 // 評価の目安（全カテゴリ共通）
 var RATE_GUIDE = [[5, '感動・殿堂入り', '誰にでも自信をもってお勧めできる。絶対にリピートしたい。'], [4, '大満足・おすすめ', '期待以上。良い点が多く、また行きたい・購入したい。'], [3, '普通・満足', '納得感あり。機会があれば再訪・再購入。'], [2, '物足りない・惜しい', '気になるデメリット、不満点があった。'], [1, '残念・おすすめしない', '全体的に満足度が低く、再訪・再購入はしない。']];
+function scoreHint(cat, i) { var c = catOf(cat); return c.own ? '' : (SCORE_HINTS[cat] || [])[i] || ''; }
+// 総合評価の欄。項目を 1 つでも付けたら平均（自動）、なければ自分で選ぶ
+function rateSection() {
+  var v = LF.v, avg = catOf(v.category).scores.length ? scoreAvg(v) : null;
+  if (avg !== null) return '<h3>総合評価<small>項目の平均（自動）</small></h3>' + ratingBlock(avg, 'big');
+  return '<h3>総合評価<small>' + (catOf(v.category).scores.length ? '項目を付けると平均が入ります。付けないときはここで選ぶ' : 'もう一度押すと未評価') + '</small></h3><div class="guide">' + RATE_GUIDE.map(function(g) { var on = (v.rating || 0) === g[0]; return '<button type="button" class="' + (on ? 'on' : '') + '" data-act="lfRate" data-v="' + g[0] + '" aria-pressed="' + on + '"><span class="st">' + g[0] + '.0</span><span class="grow"><b>' + g[1] + '</b><span class="muted blk">' + g[2] + '</span></span></button>'; }).join('') + '</div>';
+}
 function scoreDots(k) { var s = Number(LF.v[k]) || 0; return '<span class="dots">' + [1, 2, 3, 4, 5].map(function(n) { return '<button type="button" class="' + (n <= s ? 'on' : '') + '" data-act="lfScore" data-k="' + k + '" data-v="' + n + '" aria-label="' + n + '" aria-pressed="' + (n === s) + '">' + n + '</button>'; }).join('') + '</span>'; }
 function lfSummary() { return [dateLabel(LF.v.timestamp) + ' ' + String(LF.v.timestamp).slice(11, 16), LF.v.author, LF.v.address].filter(Boolean).join('・'); }
 // 追加の画面の上部: ログとメモの切り替え
@@ -1748,8 +1770,8 @@ function drawLogForm() {
   $('logForm').innerHTML = (LF.isNew ? addSwitch('log') : '') +
     sec('タイトル', '<input name="title" value="' + esc(v.title) + '" data-input="lf" data-change="lfTitle" required autocomplete="off" placeholder="店名・場所・作品名・出来事" aria-label="タイトル">') +
     sec('分類', '<div class="chips wrap">' + Object.keys(cats()).concat(v.category && !cats()[v.category] ? [v.category] : []).map(function(k) { return '<button type="button" class="chip ' + (k === v.category ? 'on' : '') + '" data-act="lfCat" data-v="' + esc(k) + '">' + esc(k) + '</button>'; }).join('') + '</div><div class="two"><select name="subCategory" data-change="lf" aria-label="中分類">' + options([['', '中分類']].concat(c.sub), v.subCategory) + '</select>' + (c.prices.length ? '<select name="price" data-change="lf" aria-label="価格帯・時間">' + options([['', v.category === 'レシピ' ? '所要時間' : '価格帯']].concat(c.prices), v.price) + '</select>' : '') + '</div>') +
-    sec('総合評価', '<div class="guide">' + RATE_GUIDE.map(function(g) { var on = (v.rating || 0) === g[0]; return '<button type="button" class="' + (on ? 'on' : '') + '" data-act="lfRate" data-v="' + g[0] + '" aria-pressed="' + on + '"><span class="st">' + g[0] + '.0</span><span class="grow"><b>' + g[1] + '</b><span class="muted blk">' + g[2] + '</span></span></button>'; }).join('') + '</div>', 'もう一度押すと未評価') +
-    (c.scores.length ? sec('項目別の評価', '<div class="scores">' + c.scores.map(function(t, i) { return '<div><span>' + esc(t) + '</span>' + scoreDots('s' + (i + 1)) + '</div>'; }).join('') + '</div>', '任意') : '') +
+    (c.scores.length ? sec('項目別の評価', '<div class="scores">' + c.scores.map(function(t, i) { var h = scoreHint(v.category, i); return '<div><span>' + esc(t) + (h ? '<small class="muted blk">5: ' + esc(h) + '</small>' : '') + '</span>' + scoreDots('s' + (i + 1)) + '</div>'; }).join('') + '</div>', '5 に近いほど良い') : '') +
+    '<section class="fs" id="lfRating">' + rateSection() + '</section>' +
     sec('写真', '<div class="fphotos">' + ph.map(function(f, i) { return '<div>' + photoTag(f.p, 'thumb') + (f.kind === 'drafts' ? '<button type="button" class="e" data-act="phEdit" data-id="' + esc(f.key) + '" aria-label="写真' + (i + 1) + 'を編集">' + icon('edit') + '</button>' : '') + '<button type="button" class="n" data-act="lfMark" data-n="' + (i + 1) + '" aria-label="写真' + (i + 1) + 'を本文に入れる">本文へ ' + (i + 1) + '</button><button type="button" class="x" data-act="lfDel" data-kind="' + f.kind + '" data-key="' + esc(f.key) + '" aria-label="写真を外す">' + icon('close') + '</button></div>'; }).join('') + '<label>' + icon('camera') + '<input type="file" accept="image/*" multiple data-change="lfFile" aria-label="写真を選ぶ"></label></div>' + (ph.length ? '<p class="muted hint">「本文へ」を押すと、感想・メモのカーソルの位置に写真が入ります（写真→文章→写真の順に並べられます）。鉛筆を押すと、回転・切り抜き・明るさなどを直せます</p>' : '') + '<div id="lfGps">' + gpsHint() + '</div>', '位置情報は取り除いて保存') +
     sec('感想・メモ', '<textarea name="memo" rows="5" data-input="lf" aria-label="感想・メモ">' + esc(v.memo) + '</textarea>' + (v.category === 'レシピ' ? '<button type="button" class="btn small" data-act="lfRecipe">レシピのひな形</button>' : '')) +
     sec('タグ', tagBox({ list: LF.tags, skip: [WANT_TAG, v.category], weight: function(type, x) { return type === 'log' ? (x.category === v.category ? 5 : 1) : 0.3; }, on: function() { LF.tags = TP.list; saveDraft(); } }), '押すだけで付きます') +
@@ -1820,7 +1842,7 @@ INPUT.lf = function(el) {
 INPUT.lfTitle = function() { if (LF && formPhotos().length && LF.place && LF.place.none) placeFromTitle(LF); };
 ACT.lfCat = function(el) { LF.v.category = el.dataset.v; if (catOf(el.dataset.v).sub.indexOf(LF.v.subCategory) < 0) LF.v.subCategory = ''; if (catOf(el.dataset.v).prices.indexOf(LF.v.price) < 0) LF.v.price = ''; saveDraft(); drawLogForm(); };
 ACT.lfRate = function(el) { var n = Number(el.dataset.v); LF.v.rating = LF.v.rating === n ? 0 : n; document.querySelectorAll('#logForm .guide button').forEach(function(b) { var on = Number(b.dataset.v) === LF.v.rating; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); saveDraft(); };
-ACT.lfScore = function(el) { var k = el.dataset.k, n = Number(el.dataset.v); LF.v[k] = LF.v[k] === n ? null : n; el.parentNode.outerHTML = scoreDots(k); saveDraft(); };
+ACT.lfScore = function(el) { var k = el.dataset.k, n = Number(el.dataset.v); LF.v[k] = LF.v[k] === n ? null : n; el.parentNode.outerHTML = scoreDots(k); $('lfRating').innerHTML = rateSection(); saveDraft(); };
 ACT.lfMore = function() { LF.more = !LF.more; drawLogForm(); };
 function insertMemo(text, replace) {
   var ta = $('logForm').elements.memo, s = ta.selectionStart === undefined ? ta.value.length : ta.selectionStart, before = ta.value.slice(0, s), after = ta.value.slice(s);
@@ -1868,6 +1890,7 @@ SUBMIT.log = function() {
   val.title = val.title.trim();
   val.tags = tagsValue('log', val, f.tags.concat(writtenTags('log', f.original, val)));
   if (!catOf(val.category).scores.length) val.s1 = val.s2 = val.s3 = val.s4 = val.s5 = null;
+  else if (scoreAvg(val) !== null) val.rating = scoreAvg(val); // 項目を付けたら総合はその平均
   if (!f.isNew && dateKey(f.original.timestamp) === val.timestamp) val.timestamp = f.original.timestamp;
   if (!f.isNew) {
     if ((f.original.rating || 0) === (val.rating || 0)) val.rating = f.original.rating;

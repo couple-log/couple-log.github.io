@@ -288,3 +288,6 @@ body.fab-left .fab { right: auto; left: max(16px, calc(50% - 304px)); } body.loc
 .peadj { border-top: 1px solid var(--line); padding-top: 4px; }
 .petools { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; } .petools .btn.on { border-color: var(--ink2); color: var(--ink2); }
 .peasp { margin-top: 6px; }
+/* 項目別の評価: 項目名の下に 5 の目安 */
+.scores > div > span small { font-size: 10px; line-height: 1.4; font-weight: 400; margin-top: 1px; }
+#lfRating .rb { margin-top: 4px; }
