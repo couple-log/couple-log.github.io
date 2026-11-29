@@ -77,18 +77,22 @@ function ratingBlock(r, cls) {
 }
 
 // 5 項目の軽いレーダー図（0 は未評価）
-function radar(labels, values, size) {
+// series: [[値, 'p1'], [値, 'p2']] を渡すと、ふたりの評価を重ねて描く（数字は values = 平均）
+function radar(labels, values, size, series) {
   if (!labels.length || !values.some(function(v) { return Number(v) > 0; })) return '';
   var cx = 90, cy = 70, R = 46, n = labels.length, pt = function(i, r) { var a = -Math.PI / 2 + i * 2 * Math.PI / n; return [(cx + Math.cos(a) * r).toFixed(1), (cy + Math.sin(a) * r).toFixed(1)]; };
   var poly = function(f) { return labels.map(function(_, i) { return pt(i, f(i)).join(','); }).join(' '); };
-  var svg = '<svg class="radar" viewBox="0 -8 180 146" width="' + size + '" height="' + Math.round(size * 146 / 180) + '" role="img" aria-label="' + esc(labels.map(function(l, i) { return l + ' ' + (Number(values[i]) || '-'); }).join('、')) + '">';
+  var svg = '<svg class="radar" viewBox="-24 -8 228 146" width="' + size + '" height="' + Math.round(size * 146 / 228) + '" role="img" aria-label="' + esc(labels.map(function(l, i) { return l + ' ' + (Number(values[i]) || '-'); }).join('、')) + '">';
   [1, 0.8, 0.6, 0.4, 0.2].forEach(function(k) { svg += '<polygon class="grid" points="' + poly(function() { return R * k; }) + '"/>'; });
   labels.forEach(function(_, i) { var p = pt(i, R); svg += '<line class="axis" x1="' + cx + '" y1="' + cy + '" x2="' + p[0] + '" y2="' + p[1] + '"/>'; });
-  svg += '<polygon class="val" points="' + poly(function(i) { return R * (Number(values[i]) || 0) / 5; }) + '"/>';
+  (series || [[values, '']]).forEach(function(se) {
+    svg += '<polygon class="val ' + se[1] + '" points="' + poly(function(i) { return R * (Number(se[0][i]) || 0) / 5; }) + '"/>';
+    if (series) labels.forEach(function(_, i) { var v = Number(se[0][i]) || 0, d = pt(i, R * v / 5); if (v) svg += '<circle class="dot ' + se[1] + '" cx="' + d[0] + '" cy="' + d[1] + '" r="2"/>'; });
+  });
   labels.forEach(function(l, i) {
     var v = Number(values[i]) || 0, d = pt(i, R * v / 5), p = pt(i, R + 9), dx = p[0] - cx, anchor = Math.abs(dx) < 8 ? 'middle' : dx > 0 ? 'start' : 'end';
     var y = Math.abs(dx) < 8 ? p[1] - 8 : p[1];
-    if (v) svg += '<circle class="dot" cx="' + d[0] + '" cy="' + d[1] + '" r="2"/>';
+    if (v && !series) svg += '<circle class="dot" cx="' + d[0] + '" cy="' + d[1] + '" r="2"/>';
     svg += '<text x="' + p[0] + '" y="' + y + '" text-anchor="' + anchor + '">' + esc(l.length > 6 ? l.slice(0, 5) + '…' : l) + '<tspan class="n" x="' + p[0] + '" dy="10">' + (v || '—') + '</tspan></text>';
   });
   return svg + '</svg>';
@@ -138,6 +142,7 @@ var ICONS = {
   wfog: 'M4 8h16M6 12h12M4 16h16M8 20h8',
   wthunder: 'M7.500 13.500h9.500a3.500 3.500 0 00.300-7 5.500 5.500 0 00-10.400 1.500A3 3 0 007.500 13.500zM13 14.500l-2.500 3.500h3.500l-2.500 3.500',
   reply: 'M4 5h16v11H10l-5 4v-4H4z', more: 'M5.5 12h.01M12 12h.01M18.5 12h.01', hash: 'M10 4L8 20M16 4l-2 16M5 9h15M4 15h15',
+  bell: 'M6.5 16.5V11a5.500 5.500 0 0111 0v5.500l1.500 2h-14zM10 20.500a2 2 0 004 0',
   close: 'M6 6l12 12M18 6L6 18', down: 'M6 9l6 6 6-6', up: 'M6 15l6-6 6 6', edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', map: 'M9 4L3 6.500v13.500l6-2.500 6 2.500 6-2.500V4l-6 2.500zM9 4v13.500M15 6.500V20', heart: 'M12 20s-7.500-4.600-9-9.500C2 7 4.500 4.500 7.500 4.500c2 0 3.500 1.200 4.500 2.700 1-1.500 2.500-2.700 4.500-2.700 3 0 5.500 2.500 4.500 6C19.500 15.400 12 20 12 20z', check: 'M5 12.500l4.500 4.500L19 7.500', pin: 'M9 3h6l-1 6 4 4H6l4-4zM12 13v8', clock: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l3.500 2', left: 'M15 5l-7 7 7 7', right: 'M9 5l7 7-7 7', camera: 'M4 8h4l1.500-3h5L16 8h4v11H4zM12 16.500a3.500 3.500 0 100-7 3.500 3.500 0 000 7z'
 };
 function icon(n) { return '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="' + ICONS[n] + '"/></svg>'; }
@@ -599,6 +604,34 @@ function scoreAvg(v) {
   var l = [v.s1, v.s2, v.s3, v.s4, v.s5].map(Number).filter(function(n) { return n >= 1 && n <= 5; });
   return l.length ? Math.round(l.reduce(function(s, n) { return s + n; }, 0) / l.length * 10) / 10 : null;
 }
+// ---- ひとりずつの評価（ログの sc1 / sc2。形は「総合|評価1,…,評価5」）。総合評価と評価1〜5は付けた人の平均（GAS でも同じ計算をする） ----
+function parseSc(v) {
+  var m = /^([1-5](?:\.\d)?)?\|(.*)$/.exec(String(v || ''));
+  if (!m) return null;
+  var s = m[2].split(',').map(function(x) { var n = Number(x); return x !== '' && n >= 1 && n <= 5 ? n : null; });
+  while (s.length < 5) s.push(null);
+  var r = m[1] ? Number(m[1]) : null;
+  return r === null && !s.some(function(x) { return x !== null; }) ? null : { r: r, s: s.slice(0, 5) };
+}
+function encSc(r, s) {
+  var n = Number(r), list = s.map(function(x) { var v = Number(x); return x !== null && x !== '' && x !== undefined && v >= 1 && v <= 5 ? String(Math.round(v)) : ''; });
+  if (!(n >= 1 && n <= 5) && !list.some(function(x) { return x; })) return '';
+  return (n >= 1 && n <= 5 ? String(Math.round(n * 10) / 10) : '') + '|' + list.join(',');
+}
+// n 人目の評価。前の版の記録（ひとり分の欄がない）は、書いた人の評価として読む
+function logScores(x, n, nm) {
+  if (!x || !n) return null;
+  if (x['sc' + n]) return parseSc(x['sc' + n]);
+  if (x.sc1 || x.sc2) return null;
+  if ((nm || [])[n - 1] !== x.author) return null;
+  return parseSc(encSc(x.rating, [x.s1, x.s2, x.s3, x.s4, x.s5]));
+}
+function combineSc(list) {
+  var l = list.filter(function(x) { return x; });
+  if (!l.length) return null;
+  var avg = function(a) { a = a.filter(function(x) { return x !== null; }); return a.length ? Math.round(a.reduce(function(t, x) { return t + x; }, 0) / a.length * 10) / 10 : null; };
+  return { r: avg(l.map(function(x) { return x.r; })), s: [0, 1, 2, 3, 4].map(function(i) { return avg(l.map(function(x) { return x.s[i]; })); }) };
+}
 // 設定シートの categories で中分類などを足せる
 function cats() {
   var ex = store.st.server.settings.categories;
@@ -1056,6 +1089,7 @@ function renderSoon() { if (!renderTimer) renderTimer = setTimeout(function() { 
 // 入力中の欄があるときは作り直さない（日本語変換が切れるため）
 function render() {
   renderBadge();
+  renderBell();
   if ($('favBox')) $('favBox').innerHTML = favHtml();
   var a = document.activeElement, main = $('main');
   if (a && main.contains(a) && /^(INPUT|TEXTAREA)$/.test(a.tagName)) { if (RENDER[APP.tab + 'List']) RENDER[APP.tab + 'List'](); return; }
@@ -1668,13 +1702,14 @@ ACT.logOpen = function(el) { openLog(el.dataset.id); };
 function openLog(id) {
   var x = store.get('log', id);
   if (!x) return;
-  var p = photosOf(x), labels = catOf(x.category).scores, chart = radar(labels, scoresOf(x), 220), tags = tagsOf('log', x), q = [x.title, x.address].filter(Boolean).join(' '), placed = placedPhotos(x.memo, p.length), heroIdx = p.map(function(_, i) { return i; }).filter(function(i) { return placed.indexOf(i) < 0; });
+  var nm = names(), sc = [logScores(x, 1, nm), logScores(x, 2, nm)], two = sc[0] && sc[1], chart = radar(catOf(x.category).scores, scoresOf(x), 220, two ? [[sc[0].s, 'p1'], [sc[1].s, 'p2']] : null);
+  var p = photosOf(x), labels = catOf(x.category).scores, tags = tagsOf('log', x), q = [x.title, x.address].filter(Boolean).join(' '), placed = placedPhotos(x.memo, p.length), heroIdx = p.map(function(_, i) { return i; }).filter(function(i) { return placed.indexOf(i) < 0; });
   var item = function(k, v) { return '<div><dt>' + k + '</dt><dd>' + (v || '<span class="muted">—</span>') + '</dd></div>'; };
   var place = x.address || x.lat ? '<a href="' + esc(mapUrl(x.address ? q : x.lat + ',' + x.lng)) + '" target="_blank" rel="noopener noreferrer">' + esc(x.address || '座標あり') + '</a>' + (x.lat ? ' <button type="button" class="btn small" data-act="openMap" data-layer="log" data-id="' + esc(id) + '">地図</button>' : '') : '';
   openSheet('記録', '<div class="detail" data-id="' + esc(id) + '">' +
     (heroIdx.length ? '<div class="blog-photos hero ' + (heroIdx.length === 1 ? 'one' : '') + '">' + heroIdx.map(function(i) { return '<div data-act="lightbox" data-i="' + i + '">' + photoTag(p[i], 'thumb') + '</div>'; }).join('') + '</div>' : '') +
     '<div class="row between">' + catLine(x) + '<span class="row">' + visitBadge(x, visitIndex()) + (x._pending ? '<span class="pill">未送信</span>' : '') + '</span></div><h2 class="ttl big">' + esc(x.title || '無題') + '</h2><p class="muted">' + esc(dateLabel(x.timestamp)) + ' ' + esc(dateKey(x.timestamp).slice(11)) + '・' + esc(x.author) + '</p>' +
-    '<div class="card dscore">' + ratingBlock(x.rating, 'big') + chart + '</div>' +
+    '<div class="card dscore"><div>' + ratingBlock(x.rating, 'big') + (sc[0] || sc[1] ? '<div class="who2">' + [1, 2].map(function(n) { var s = sc[n - 1]; return s ? '<span><i class="sw p' + n + '"></i>' + esc(nm[n - 1] || '') + ' <b>' + (s.r ? s.r.toFixed(1) : '—') + '</b></span>' : ''; }).join('') + (two ? '' : '<span class="muted">' + esc(nm[sc[0] ? 1 : 0] || '') + 'はまだ</span>') + '</div>' : '') + '</div>' + chart + '</div>' +
     '<dl class="facts">' + item('大分類', esc(x.category)) + item('中分類', esc(x.subCategory)) + item('タグ', tags.length ? '<span class="taglist">' + tagButtons(tags) + '</span>' : '') + (catOf(x.category).prices.length || x.price ? item(x.category === 'レシピ' ? '所要時間' : '価格帯', esc(x.price)) : '') + item('場所', place) + '</dl>' +
     (x.memo ? '<div class="text full">' + richText(x.memo, p) + '</div>' : '') +
     '<div class="dtrash"><button type="button" class="sadd danger" data-act="logTrash">この記録をゴミ箱へ移す</button></div><div class="form-foot stick"><button type="button" class="btn" data-act="closeSheet">閉じる</button><button type="button" class="btn primary" data-act="logEdit">編集</button></div></div>');
@@ -1735,6 +1770,7 @@ function openLogForm(opt) {
     delete LF.v.tagList;
     if (d) toast('書きかけの続きです');
   }
+  lfMine(opt.id ? store.get('log', opt.id) : null);
   openSheet(LF.isNew ? '追加' : '記録を編集', '<form data-submit="log" class="form" id="logForm"></form>', { form: 'logForm', save: LF.isNew ? '記録' : '保存', tabs: LF.isNew ? 'log' : '', onClose: function() { saveDraft(); LF = null; } });
   drawLogForm();
 }
@@ -1743,12 +1779,27 @@ function formPhotos() { return LF.urls.map(function(u) { return { kind: 'urls', 
 
 // 評価の目安（全カテゴリ共通）
 var RATE_GUIDE = [[5, '感動・殿堂入り', '誰にでも自信をもってお勧めできる。絶対にリピートしたい。'], [4, '大満足・おすすめ', '期待以上。良い点が多く、また行きたい・購入したい。'], [3, '普通・満足', '納得感あり。機会があれば再訪・再購入。'], [2, '物足りない・惜しい', '気になるデメリット、不満点があった。'], [1, '残念・おすすめしない', '全体的に満足度が低く、再訪・再購入はしない。']];
+// 評価の欄は自分の評価。相手の評価は見るだけ
+function lfMine(x) {
+  var me = store.st.server.me;
+  LF.partner = me && x ? logScores(x, 3 - me.n, names()) : null;
+  if (!me || !x) return;
+  var m = logScores(x, me.n, names());
+  LF.v.rating = m && m.r ? m.r : 0;
+  [1, 2, 3, 4, 5].forEach(function(i) { LF.v['s' + i] = m ? m.s[i - 1] : null; });
+}
+function partnerLine() {
+  var me = store.st.server.me, p = LF.partner;
+  if (!me || !p) return '';
+  return '<p class="muted pscore"><span class="sw p' + (3 - me.n) + '"></span>' + esc(names()[2 - me.n]) + 'の評価 <b>' + (p.r ? p.r.toFixed(1) : '—') + '</b>' + (p.s.some(function(v) { return v; }) ? '（' + catOf(LF.v.category).scores.map(function(t, i) { return esc(t) + ' ' + (p.s[i] || '—'); }).join('・') + '）' : '') + '</p>';
+}
 function scoreHint(cat, i) { var c = catOf(cat); return c.own ? '' : (SCORE_HINTS[cat] || [])[i] || ''; }
 // 総合評価の欄。項目を 1 つでも付けたら平均（自動）、なければ自分で選ぶ
 function rateSection() {
   var v = LF.v, avg = catOf(v.category).scores.length ? scoreAvg(v) : null;
-  if (avg !== null) return '<h3>総合評価<small>項目の平均（自動）</small></h3>' + ratingBlock(avg, 'big');
-  return '<h3>総合評価<small>' + (catOf(v.category).scores.length ? '項目を付けると平均が入ります。付けないときはここで選ぶ' : 'もう一度押すと未評価') + '</small></h3><div class="guide">' + RATE_GUIDE.map(function(g) { var on = (v.rating || 0) === g[0]; return '<button type="button" class="' + (on ? 'on' : '') + '" data-act="lfRate" data-v="' + g[0] + '" aria-pressed="' + on + '"><span class="st">' + g[0] + '.0</span><span class="grow"><b>' + g[1] + '</b><span class="muted blk">' + g[2] + '</span></span></button>'; }).join('') + '</div>';
+  var mine = store.st.server.me ? '（' + esc(myName()) + '）' : '';
+  if (avg !== null) return '<h3>総合評価' + mine + '<small>項目の平均（自動）</small></h3>' + ratingBlock(avg, 'big') + partnerLine();
+  return '<h3>総合評価<small>' + (catOf(v.category).scores.length ? '項目を付けると平均が入ります。付けないときはここで選ぶ' : 'もう一度押すと未評価') + '</small></h3><div class="guide">' + RATE_GUIDE.map(function(g) { var on = (v.rating || 0) === g[0]; return '<button type="button" class="' + (on ? 'on' : '') + '" data-act="lfRate" data-v="' + g[0] + '" aria-pressed="' + on + '"><span class="st">' + g[0] + '.0</span><span class="grow"><b>' + g[1] + '</b><span class="muted blk">' + g[2] + '</span></span></button>'; }).join('') + '</div>' + partnerLine();
 }
 function scoreDots(k) { var s = Number(LF.v[k]) || 0; return '<span class="dots">' + [1, 2, 3, 4, 5].map(function(n) { return '<button type="button" class="' + (n <= s ? 'on' : '') + '" data-act="lfScore" data-k="' + k + '" data-v="' + n + '" aria-label="' + n + '" aria-pressed="' + (n === s) + '">' + n + '</button>'; }).join('') + '</span>'; }
 function lfSummary() { return [dateLabel(LF.v.timestamp) + ' ' + String(LF.v.timestamp).slice(11, 16), LF.v.author, LF.v.address].filter(Boolean).join('・'); }
@@ -1897,6 +1948,15 @@ SUBMIT.log = function() {
   val.tags = tagsValue('log', val, f.tags.concat(writtenTags('log', f.original, val)));
   if (!catOf(val.category).scores.length) val.s1 = val.s2 = val.s3 = val.s4 = val.s5 = null;
   else if (scoreAvg(val) !== null) val.rating = scoreAvg(val); // 項目を付けたら総合はその平均
+  // ひとりずつの評価: 自分の欄に書き、一覧に出す総合と評価1〜5はふたりの平均（GAS でも同じ計算をする）
+  var meN = store.st.server.me ? store.st.server.me.n : 0;
+  if (meN) {
+    val['sc' + meN] = encSc(val.rating, [val.s1, val.s2, val.s3, val.s4, val.s5]);
+    var both = combineSc([parseSc(val['sc' + meN]), f.partner]);
+    val.rating = both ? both.r : null;
+    [1, 2, 3, 4, 5].forEach(function(i) { val['s' + i] = both ? both.s[i - 1] : null; });
+    if (!f.isNew && (f.original['sc' + meN] || '') === val['sc' + meN]) delete val['sc' + meN];
+  }
   if (!f.isNew && dateKey(f.original.timestamp) === val.timestamp) val.timestamp = f.original.timestamp;
   if (!f.isNew) {
     if ((f.original.rating || 0) === (val.rating || 0)) val.rating = f.original.rating;
@@ -1963,6 +2023,7 @@ function planDash() {
   var hl = holidayLists();
   return '<div class="section"><button type="button" class="icon-btn" data-act="planMonth" data-v="-1" aria-label="前の月">' + icon('left') + '</button><h2>' + d.getFullYear() + '年' + (d.getMonth() + 1) + '月</h2><button type="button" class="icon-btn" data-act="planMonth" data-v="1" aria-label="次の月">' + icon('right') + '</button></div>' +
     '<div class="card kpi"><div><b>' + logs.length + '</b><span class="muted">記録</span></div><div><b>' + (rated.length ? (rated.reduce(function(s, l) { return s + l.rating; }, 0) / rated.length).toFixed(1) : '-') + '</b><span class="muted">平均評価</span></div><div><b class="ell">' + esc(top) + '</b><span class="muted">いちばん多い</span></div></div>' +
+    '<div class="rvlink"><button type="button" class="sadd" data-act="review" data-v="month">' + icon('camera') + 'この月の振り返りを画像に</button><button type="button" class="sadd" data-act="review" data-v="year">' + icon('camera') + y + '年の振り返り</button></div>' +
     '<div class="section"><h3>今月の目標</h3><button type="button" class="sadd" data-act="goalAdd" data-v="月間">' + icon('plus') + '追加</button></div>' + goalRows(goals.filter(function(g) { return g.periodType !== '年間' && goalYm(g.targetYm) === cur; }), 'この月の目標はまだありません') +
     '<div class="section"><h3>' + y + '年の目標</h3><button type="button" class="sadd" data-act="goalAdd" data-v="年間">' + icon('plus') + '追加</button></div>' + goalRows(goals.filter(function(g) { return g.periodType === '年間' && goalYm(g.targetYm).slice(0, 4) === y; }), '年間の目標はまだありません') +
     '<div class="section"><h3>連休・長期休み</h3><span class="row"><button type="button" class="sadd" data-act="autoSet">' + icon('gear') + '自動表示</button><button type="button" class="sadd" data-act="holEdit">' + icon('plus') + '追加</button></span></div>' +
@@ -3125,11 +3186,324 @@ ACT.fillGeo = function(el) {
 };
 
 // ============================================================
+// Mod_Notify : お知らせ（上部の鈴と一覧）。届いた記録から端末で作る（サーバーに保存しない）
+// 相手の投稿・ログ・返信・両想い、期限の前日と当日、からだの記録の忘れ、連休が近いこと
+// アプリを開いている間（開いた時の同期も含む）は、スマホの通知としても出せる（設定で選ぶ）
+// ============================================================
+var KEY_NOTICE = 'couplelog-notice', NOTICE_DAYS = 14;
+
+// d: { me, names, logs, notes, bodyOn, bodyToday, holidays: [{ name, startDate }] }。純粋な計算（テストできるように）
+function buildNotices(d, now) {
+  if (!d.me) return [];
+  var out = [], other = d.names[2 - d.me] || '', mine = d.names[d.me - 1] || '', since = new Date(now.getTime() - NOTICE_DAYS * 864e5);
+  var recent = function(s) { var t = toDate(s); return t && t >= since; };
+  var day = function(off) { var x = new Date(now.getFullYear(), now.getMonth(), now.getDate() + off); return ymd(x); };
+  var short = function(s) { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > 36 ? s.slice(0, 35) + '…' : s; };
+  var byId = {};
+  d.notes.forEach(function(n) { byId[n.id] = n; });
+  if (other) {
+    d.logs.forEach(function(l) { if (l.author === other && recent(l.updatedAt)) out.push({ key: 'log:' + l.id, at: dateKey(l.updatedAt), kind: 'log', title: other + 'がログを記録しました', sub: short(l.title), go: { log: l.id } }); });
+    d.notes.forEach(function(n) {
+      if (n.author !== other) return;
+      if (!n.parent && recent(n.created)) out.push({ key: 'post:' + n.key, at: n.created, kind: 'memo', title: other + 'が投稿しました', sub: short(n.text), go: { note: n.key } });
+      var p = n.parent && byId[n.parent];
+      if (p && p.author === mine && recent(n.created)) out.push({ key: 'reply:' + n.key, at: n.created, kind: 'memo', title: other + 'が返信しました', sub: short(n.text), go: { note: p.key, thread: true } });
+    });
+  }
+  d.notes.forEach(function(n) {
+    if (n.parent) return;
+    if (n.mutual && recent(n.x.updatedAt)) out.push({ key: 'both:' + n.key, at: dateKey(n.x.updatedAt), kind: 'heart', title: '両想いになりました', sub: short(n.text), go: { note: n.key } });
+    if (n.due && !n.done && (n.due === day(0) || n.due === day(1))) out.push({ key: 'due:' + n.key + ':' + n.due, at: day(0), kind: 'due', title: n.due === day(0) ? '今日が期限です' : '明日が期限です', sub: short(n.text), go: { note: n.key } });
+  });
+  if (d.bodyOn && !d.bodyToday && now.getHours() >= 20) out.push({ key: 'body:' + day(0), at: day(0) + ' 20:00', kind: 'body', title: '今日のからだの記録がまだです', sub: '体調と習慣を記録しましょう', go: { tab: 'body' } });
+  d.holidays.forEach(function(h) {
+    var s = toDate(h.startDate); if (!s) return;
+    var n = Math.round((new Date(s.getFullYear(), s.getMonth(), s.getDate()) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5);
+    if (n >= 1 && n <= 14) out.push({ key: 'hol:' + h.name + ':' + h.startDate, at: day(0), kind: 'plan', title: 'あと ' + n + ' 日で' + h.name, sub: h.startDate.slice(5).replace('-', '/') + 'から', go: { tab: 'plan' } });
+  });
+  out.sort(function(a, b) { return a.at < b.at ? 1 : a.at > b.at ? -1 : 0; });
+  return out;
+}
+function noticeData() {
+  var me = store.st.server.me, n = me ? me.n : 0, today = calKey(new Date());
+  var cfg = n ? bodyCfg(String(n)) : {}, bodyOn = n && Object.keys(cfg).some(function(k) { return cfg[k].on; }) && store.list('habit').concat(store.list('body')).length > 0;
+  var hl = [];
+  try { hl = holidayLists().up.map(function(r) { return { name: r.rec ? r.rec.name : r.name, startDate: r.startDate || '' }; }).filter(function(h) { return h.startDate && h.name; }); } catch (e) {}
+  return {
+    me: n, names: names(), logs: store.list('log'), notes: notes(), bodyOn: !!bodyOn, holidays: hl,
+    bodyToday: store.list('body').some(function(r) { return r.who === String(n) && dateKey(r.date).slice(0, 10) === today; }) || store.list('hlog').some(function(r) { return r.who === String(n) && dateKey(r.date).slice(0, 10) === today; })
+  };
+}
+function noticeState() { try { return JSON.parse(lsGet(KEY_NOTICE)) || {}; } catch (e) { return {}; } }
+function saveNoticeState(s) { ['seen', 'sent'].forEach(function(k) { if (s[k] && s[k].length > 600) s[k] = s[k].slice(-600); }); lsSet(KEY_NOTICE, JSON.stringify(s)); }
+// 初めての時は、今あるお知らせを既読にしてから始める（急にたくさん出さない）
+function noticeList() {
+  var l = buildNotices(noticeData(), new Date()), st = noticeState();
+  if (!st.seen && store.st.server.me) { st.seen = l.filter(function(x) { return /^(log|post|reply|both):/.test(x.key); }).map(function(x) { return x.key; }); st.sent = l.map(function(x) { return x.key; }); saveNoticeState(st); }
+  var seen = st.seen || [];
+  l.forEach(function(x) { x.unread = seen.indexOf(x.key) < 0; });
+  return l;
+}
+// 上部の鈴（未読の数）。新しいものはスマホの通知にも（設定がオンのとき、1 回だけ）
+function renderBell() {
+  var b = $('bell'); if (!b || !APP.ready) return;
+  var l = noticeList(), n = l.filter(function(x) { return x.unread; }).length;
+  b.innerHTML = icon('bell') + (n ? '<span class="bdot">' + (n > 9 ? '9+' : n) + '</span>' : '');
+  b.setAttribute('aria-label', 'お知らせ' + (n ? '（未読 ' + n + ' 件）' : ''));
+  sendNotices(l);
+}
+function sendNotices(l) {
+  if (!prefs().notify || !window.Notification || Notification.permission !== 'granted' || !navigator.serviceWorker) return;
+  var st = noticeState(), sent = st.sent || [], fresh = l.filter(function(x) { return x.unread && sent.indexOf(x.key) < 0; });
+  if (!fresh.length) return;
+  st.sent = sent.concat(fresh.map(function(x) { return x.key; }));
+  saveNoticeState(st);
+  navigator.serviceWorker.ready.then(function(r) {
+    var top = fresh.slice(0, 3);
+    top.forEach(function(x) { r.showNotification(x.title, { body: x.sub, tag: x.key, icon: './icon-192.png', badge: './icon-192.png' }); });
+    if (fresh.length > 3) r.showNotification('ほかに ' + (fresh.length - 3) + ' 件のお知らせ', { tag: 'more', icon: './icon-192.png' });
+  }).catch(function() {});
+}
+var NOTICE_ICON = { log: 'log', memo: 'reply', heart: 'heart', due: 'flag', body: 'body', plan: 'plan' };
+ACT.notices = function() {
+  var l = noticeList(), on = !!prefs().notify && window.Notification && Notification.permission === 'granted';
+  APP.notices = l;
+  openSheet('お知らせ', (l.length ? '<div class="nlist">' + l.map(function(x, i) {
+    return '<button type="button" class="nrow' + (x.unread ? ' unread' : '') + ' k-' + x.kind + '" data-act="noticeGo" data-i="' + i + '">' + icon(NOTICE_ICON[x.kind] || 'plan') + '<span class="grow"><b>' + esc(x.title) + '</b><span class="muted blk ell">' + esc(x.sub) + '</span></span><span class="muted nwhen">' + esc(noticeWhen(x.at)) + '</span></button>';
+  }).join('') + '</div>' : '<p class="muted gempty">お知らせはありません。相手の投稿や期限が近いものがあると、ここに出ます。</p>') +
+    '<div class="card nset"><div class="row between"><span><b>スマホの通知</b><span class="muted blk">アプリを開いた時や開いている間に、新しいお知らせを通知します</span></span><button type="button" class="btn small' + (on ? ' on' : '') + '" data-act="noticePush">' + (on ? 'オン' : 'オフ') + '</button></div>' +
+    (window.Notification && Notification.permission === 'denied' ? '<p class="muted">この端末では通知が止められています。端末の設定でこのアプリの通知を許可してください。</p>' : '') + '</div>');
+  var st = noticeState(); st.seen = (st.seen || []).concat(l.filter(function(x) { return x.unread; }).map(function(x) { return x.key; })); saveNoticeState(st);
+  renderBell();
+};
+function noticeWhen(at) {
+  var d = toDate(at); if (!d) return '';
+  var now = new Date(), days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
+  return days <= 0 ? (String(at).length > 10 ? String(at).slice(11, 16) : '今日') : days === 1 ? '昨日' : days + '日前';
+}
+ACT.noticeGo = function(el) {
+  var x = (APP.notices || [])[Number(el.dataset.i)]; if (!x) return;
+  closeAllSheets();
+  if (x.go.log) { go('log'); openLog(x.go.log); return; }
+  if (x.go.tab) { go(x.go.tab); return; }
+  if (x.go.note) {
+    MV.q = ''; MV.tag = ''; MV.f = { want: false, due: false, done: false }; MV.pin = false; MV.both = false; MV.shown = 400;
+    if (x.go.thread) MV.thread[x.go.note] = true;
+    go('memo');
+    var id = x.go.note.split(':')[1], a = document.querySelector('article.post[data-id="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]');
+    if (a) { a.scrollIntoView({ block: 'center' }); a.classList.add('flash'); setTimeout(function() { a.classList.remove('flash'); }, 1600); }
+  }
+};
+ACT.noticePush = function(el) {
+  if (!window.Notification || !navigator.serviceWorker) { toast('この端末では通知を使えません'); return; }
+  if (prefs().notify && Notification.permission === 'granted') { setPref('notify', false); el.textContent = 'オフ'; el.classList.remove('on'); return; }
+  Notification.requestPermission().then(function(p) {
+    if (p !== 'granted') { toast('通知が許可されませんでした'); return; }
+    setPref('notify', true); el.textContent = 'オン'; el.classList.add('on');
+    var st = noticeState(); st.sent = (st.sent || []).concat(noticeList().map(function(x) { return x.key; })); saveNoticeState(st); // 今あるものは送らない
+    toast('通知をオンにしました');
+  });
+};
+
+// ============================================================
+// Mod_Review : 振り返り（月・年のまとめを 1 枚の画像に。SNS に載せる・保存する）
+// 端末の中で canvas に描く。地図は地理院タイル（淡色）を広めの縮尺で（住まいの辺りが分からないよう、拡大しすぎない）
+// ============================================================
+var RV = null, REVIEW_MAX_ZOOM = 9;
+
+// 期間の記録をまとめる（純粋な計算）。mode: 'month' | 'year'
+function reviewData(logs, mode, d) {
+  var key = mode === 'year' ? String(d.getFullYear()) : ym(d), len = key.length;
+  var list = logs.filter(function(l) { return dateKey(l.timestamp).slice(0, len) === key; });
+  var rated = list.filter(function(l) { return Number(l.rating) > 0; }), cats = {}, months = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  list.forEach(function(l) { cats[l.category || 'その他'] = (cats[l.category || 'その他'] || 0) + 1; months[Number(dateKey(l.timestamp).slice(5, 7)) - 1]++; });
+  var catList = Object.keys(cats).map(function(k) { return [k, cats[k]]; }).sort(function(a, b) { return b[1] - a[1]; });
+  var best = rated.slice().sort(function(a, b) { return Number(b.rating) - Number(a.rating) || (dateKey(a.timestamp) < dateKey(b.timestamp) ? -1 : 1); }).slice(0, 3);
+  return {
+    key: key, count: list.length, avg: rated.length ? Math.round(rated.reduce(function(s, l) { return s + Number(l.rating); }, 0) / rated.length * 10) / 10 : null,
+    topCat: catList.length ? catList[0][0] : '', cats: catList, best: best, months: months,
+    points: list.filter(function(l) { return Number(l.lat) && Number(l.lng); }).map(function(l) { return [Number(l.lat), Number(l.lng)]; }),
+    // 写真は評価の高い記録から 1 枚ずつ（新しい写真 = id、前の版の写真 = url）
+    photos: best.concat(list.filter(function(l) { return best.indexOf(l) < 0 && Number(l.rating) >= 4; })).map(function(l) { var id = splitList(l.photoIds)[0], u = splitList(l.photoUrls)[0]; return id ? { id: id } : u ? { url: u } : null; }).filter(Boolean).slice(0, 3)
+  };
+}
+// 点が全部入る縮尺（上限 REVIEW_MAX_ZOOM）と中心（世界座標の画素）
+function reviewView(points, w, h) {
+  var wx = function(lng, z) { return (lng + 180) / 360 * 256 * Math.pow(2, z); };
+  var wy = function(lat, z) { var s = Math.sin(lat * Math.PI / 180); return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * 256 * Math.pow(2, z); };
+  for (var z = REVIEW_MAX_ZOOM; z >= 3; z--) {
+    var xs = points.map(function(p) { return wx(p[1], z); }), ys = points.map(function(p) { return wy(p[0], z); });
+    var x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs), y0 = Math.min.apply(null, ys), y1 = Math.max.apply(null, ys);
+    if (x1 - x0 <= w * 0.8 && y1 - y0 <= h * 0.8) return { z: z, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, px: function(p) { return [wx(p[1], z), wy(p[0], z)]; } };
+  }
+  return null;
+}
+
+ACT.review = function(el) {
+  RV = { mode: el.dataset.v === 'year' ? 'year' : 'month', date: new Date((PV && PV.date) || new Date()), map: true, photo: true, name: true, url: '', blob: null, seq: 0 };
+  openSheet('振り返り', '<div class="rv"><div class="seg" id="rvSeg"></div><div class="section rvnav"><button type="button" class="icon-btn" data-act="rvMove" data-v="-1" aria-label="前へ">' + icon('left') + '</button><h3 id="rvLabel"></h3><button type="button" class="icon-btn" data-act="rvMove" data-v="1" aria-label="次へ">' + icon('right') + '</button></div>' +
+    '<div class="chips wrap rvopt"><label class="chip wd"><input type="checkbox" data-change="rvOpt" name="map" checked>地図</label><label class="chip wd"><input type="checkbox" data-change="rvOpt" name="photo" checked>写真</label><label class="chip wd"><input type="checkbox" data-change="rvOpt" name="name" checked>ふたりの名前</label></div>' +
+    '<div class="rvimg" id="rvBox"><p class="muted">作っています…</p></div>' +
+    '<p class="muted">地図は広めの縮尺で、写真は評価の高い記録から選びます。載せる前に内容を確かめてください。</p>' +
+    '<div class="form-foot stick"><button type="button" class="btn" data-act="rvSave">画像を保存</button><button type="button" class="btn primary" data-act="rvShare">共有する</button></div></div>', { onClose: function() { if (RV && RV.url) URL.revokeObjectURL(RV.url); RV = null; } });
+  drawReview();
+};
+function drawReview() {
+  if (!RV) return;
+  $('rvSeg').innerHTML = [['month', '月'], ['year', '年']].map(function(m) { return '<button type="button" class="' + (RV.mode === m[0] ? 'on' : '') + '" data-act="rvMode" data-v="' + m[0] + '">' + m[1] + 'の振り返り</button>'; }).join('');
+  $('rvLabel').textContent = RV.mode === 'year' ? RV.date.getFullYear() + '年' : RV.date.getFullYear() + '年' + (RV.date.getMonth() + 1) + '月';
+  var seq = ++RV.seq;
+  $('rvBox').innerHTML = '<p class="muted">作っています…</p>';
+  reviewImage(reviewData(store.list('log'), RV.mode, RV.date), RV).then(function(blob) {
+    if (!RV || seq !== RV.seq) return;
+    if (RV.url) URL.revokeObjectURL(RV.url);
+    RV.blob = blob; RV.url = URL.createObjectURL(blob);
+    $('rvBox').innerHTML = '<img src="' + RV.url + '" alt="振り返りの画像">';
+  }).catch(function(e) { if (RV && seq === RV.seq) $('rvBox').innerHTML = '<p class="muted">画像を作れませんでした（' + esc(e.message || '') + '）</p>'; });
+}
+ACT.rvMode = function(el) { RV.mode = el.dataset.v; drawReview(); };
+ACT.rvMove = function(el) { var d = RV.date, k = Number(el.dataset.v); RV.date = RV.mode === 'year' ? new Date(d.getFullYear() + k, d.getMonth(), 1) : new Date(d.getFullYear(), d.getMonth() + k, 1); drawReview(); };
+INPUT.rvOpt = function(el) { RV[el.name] = el.checked; drawReview(); };
+function reviewFile() { return new File([RV.blob], 'futarilog-' + reviewData([], RV.mode, RV.date).key + '.png', { type: 'image/png' }); }
+ACT.rvSave = function() {
+  if (!RV || !RV.blob) return;
+  var a = document.createElement('a'); a.href = RV.url; a.download = reviewFile().name; document.body.appendChild(a); a.click(); a.remove();
+  toast('画像を保存しました');
+};
+ACT.rvShare = function() {
+  if (!RV || !RV.blob) return;
+  var f = reviewFile();
+  if (navigator.canShare && navigator.canShare({ files: [f] })) navigator.share({ files: [f], title: 'ふたりログ ' + $('rvLabel').textContent }).catch(function() {});
+  else { ACT.rvSave(); toast('この端末では共有できないので、画像を保存しました'); }
+};
+
+// ---- 画像を描く ----
+function cssVar(n) { return getComputedStyle(document.documentElement).getPropertyValue('--' + n).trim() || '#333'; }
+function rvPhoto(ph) {
+  if (ph.url) return new Promise(function(res) { var u = legacyImg(ph.url, 's1000'), im = new Image(); if (!u) { res(null); return; } im.crossOrigin = 'anonymous'; im.referrerPolicy = 'no-referrer'; im.onload = function() { res(im); }; im.onerror = function() { res(null); }; im.src = u; });
+  var id = ph.id;
+  return photoGet(id).catch(function() { return null; }).then(function(p) {
+    if (p && (p.full || p.thumb)) return p.full || p.thumb;
+    return callApi('getPhotos', { ids: [id], size: 'thumb' }).then(function(res) { return res[id] ? fromBase64(res[id].mime, res[id].data) : null; });
+  }).then(function(b) { return b ? loadImage(b) : null; }).catch(function() { return null; });
+}
+function rvTile(z, x, y) {
+  return new Promise(function(res) {
+    var n = Math.pow(2, z), im = new Image();
+    im.crossOrigin = 'anonymous';
+    im.onload = function() { res(im); }; im.onerror = function() { res(null); };
+    im.src = 'https://cyberjapandata.gsi.go.jp/xyz/pale/' + z + '/' + ((x % n) + n) % n + '/' + y + '.png';
+  });
+}
+function rvMap(points, w, h) {
+  var v = reviewView(points, w, h);
+  if (!v) return Promise.resolve(null);
+  var x0 = v.cx - w / 2, y0 = v.cy - h / 2, tiles = [];
+  for (var tx = Math.floor(x0 / 256); tx <= Math.floor((x0 + w) / 256); tx++) for (var ty = Math.floor(y0 / 256); ty <= Math.floor((y0 + h) / 256); ty++) if (ty >= 0 && ty < Math.pow(2, v.z)) tiles.push([tx, ty]);
+  return Promise.all(tiles.map(function(t) { return rvTile(v.z, t[0], t[1]); })).then(function(ims) {
+    if (ims.some(function(im) { return !im; })) return null; // 欠けた地図は載せない
+    var c = document.createElement('canvas'); c.width = w; c.height = h;
+    var g = c.getContext('2d');
+    g.filter = 'grayscale(.55) sepia(.18) contrast(.95)';
+    tiles.forEach(function(t, i) { g.drawImage(ims[i], t[0] * 256 - x0, t[1] * 256 - y0); });
+    g.filter = 'none';
+    points.forEach(function(p) { var q = v.px(p); g.beginPath(); g.arc(q[0] - x0, q[1] - y0, 9, 0, Math.PI * 2); g.fillStyle = cssVar('red'); g.globalAlpha = .82; g.fill(); g.globalAlpha = 1; g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke(); });
+    return c;
+  });
+}
+function rvFit(g, s, w) { s = String(s || ''); if (g.measureText(s).width <= w) return s; while (s.length > 1 && g.measureText(s + '…').width > w) s = s.slice(0, -1); return s + '…'; }
+function rvRound(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+function reviewImage(d, o) {
+  var W = 1080, P = 72, IW = W - P * 2, MAP_H = 380, PH = Math.floor((IW - 24) / 3);
+  var wantPhotos = o.photo && d.photos.length, wantMap = o.map && d.points.length;
+  return Promise.all([wantPhotos ? Promise.all(d.photos.map(rvPhoto)) : [], wantMap ? rvMap(d.points, IW, MAP_H).catch(function() { return null; }) : null]).then(function(r) {
+    var photos = (r[0] || []).filter(Boolean), map = r[1], font = getComputedStyle(document.body).fontFamily;
+    var C = { bg: cssVar('card'), ink: cssVar('ink'), ink2: cssVar('ink2'), muted: cssVar('muted'), line: cssVar('line'), line2: cssVar('line2'), gold: cssVar('gold'), accent: cssVar('accent') };
+    var catRows = d.cats.slice(0, 5), H = P + 200 + 190 + (photos.length ? PH + 48 : 0) + (map ? MAP_H + 48 : 0) + (d.best.length ? 70 + d.best.length * 92 : 0) + (catRows.length ? 64 + catRows.length * 44 : 0) + (o.mode === 'year' ? 230 : 0) + 110;
+    var c = document.createElement('canvas'); c.width = W; c.height = H;
+    var g = c.getContext('2d'), y = P, f = function(px, wt) { g.font = (wt || 400) + ' ' + px + 'px ' + font; };
+    g.fillStyle = C.bg; g.fillRect(0, 0, W, H);
+    g.strokeStyle = C.line2; g.lineWidth = 2; g.strokeRect(24, 24, W - 48, H - 48);
+    g.textBaseline = 'alphabetic'; g.fillStyle = C.ink2; f(28, 700); g.fillText('ふたりログ', P, y + 28);
+    var label = o.mode === 'year' ? o.date.getFullYear() + '年' : o.date.getFullYear() + '年' + (o.date.getMonth() + 1) + '月';
+    g.fillStyle = C.ink; f(62, 700); g.fillText(label + 'の振り返り', P, y + 110);
+    var nm = names().filter(Boolean);
+    g.fillStyle = C.muted; f(30, 400); g.fillText(o.name && nm.length ? nm.join(' と ') : 'ふたりの記録', P, y + 162);
+    y += 200; g.fillStyle = C.line; g.fillRect(P, y, IW, 2); y += 24;
+    // 数字 3 つ
+    [[String(d.count), '件の記録'], [d.avg ? d.avg.toFixed(1) : '—', '平均の評価'], [d.topCat || '—', 'いちばん多い分類']].forEach(function(k, i) {
+      var x = P + i * (IW / 3);
+      g.fillStyle = i === 1 ? C.gold : C.ink2; f(i === 2 ? 50 : 86, 700); g.fillText(rvFit(g, k[0], IW / 3 - 20), x, y + 100);
+      g.fillStyle = C.muted; f(26, 400); g.fillText(k[1], x, y + 142);
+    });
+    y += 166;
+    if (photos.length) {
+      photos.forEach(function(im, i) {
+        var x = P + i * (PH + 12), s = Math.min(im.width, im.height);
+        g.save(); rvRound(g, x, y, PH, PH, 14); g.clip(); g.drawImage(im, (im.width - s) / 2, (im.height - s) / 2, s, s, x, y, PH, PH); g.restore();
+      });
+      y += PH + 48;
+    }
+    if (map) { g.save(); rvRound(g, P, y, IW, MAP_H, 14); g.clip(); g.drawImage(map, P, y); g.restore(); g.strokeStyle = C.line2; g.lineWidth = 2; rvRound(g, P, y, IW, MAP_H, 14); g.stroke(); y += MAP_H + 48; }
+    if (d.best.length) {
+      g.fillStyle = C.ink2; f(30, 700); g.fillText('評価の高かった記録', P, y + 30); y += 70;
+      d.best.forEach(function(l, i) {
+        g.fillStyle = C.muted; f(28, 700); g.fillText(String(i + 1), P, y + 40);
+        g.fillStyle = C.ink; f(34, 700); g.fillText(rvFit(g, l.title || '無題', IW - 240), P + 50, y + 38);
+        g.fillStyle = C.muted; f(24, 400); g.fillText(rvFit(g, [l.category, dateKey(l.timestamp).slice(5, 10).replace('-', '/')].filter(Boolean).join('・'), IW - 240), P + 50, y + 74);
+        g.fillStyle = C.ink; f(44, 700); g.textAlign = 'right'; g.fillText(Number(l.rating).toFixed(1), W - P, y + 44); g.textAlign = 'left';
+        g.fillStyle = C.gold; g.fillRect(W - P - 110, y + 60, 110 * Math.min(1, Number(l.rating) / 5), 4);
+        y += 92;
+      });
+    }
+    if (catRows.length) {
+      y += 14; g.fillStyle = C.ink2; f(30, 700); g.fillText('分類', P, y + 30); y += 64;
+      var mx = catRows[0][1];
+      catRows.forEach(function(k) {
+        g.fillStyle = C.ink; f(26, 400); g.fillText(rvFit(g, k[0], 220), P, y + 26);
+        g.fillStyle = C.line; g.fillRect(P + 240, y + 14, IW - 340, 6); g.fillStyle = C.accent; g.fillRect(P + 240, y + 14, (IW - 340) * k[1] / mx, 6);
+        g.fillStyle = C.muted; g.textAlign = 'right'; g.fillText(k[1] + '件', W - P, y + 26); g.textAlign = 'left';
+        y += 44;
+      });
+    }
+    if (o.mode === 'year') {
+      y += 20; g.fillStyle = C.ink2; f(30, 700); g.fillText('月ごとの記録', P, y + 30); y += 60;
+      var mm = Math.max.apply(null, d.months.concat([1])), bw = IW / 12;
+      d.months.forEach(function(n, i) {
+        var bh = 110 * n / mm, x = P + i * bw;
+        g.fillStyle = n ? C.accent : C.line; g.fillRect(x + bw * 0.28, y + 110 - Math.max(bh, 3), bw * 0.44, Math.max(bh, 3));
+        g.fillStyle = C.muted; f(20, 400); g.textAlign = 'center'; g.fillText(String(i + 1), x + bw / 2, y + 140); g.textAlign = 'left';
+      });
+      y += 170;
+    }
+    g.fillStyle = C.muted; f(22, 400);
+    g.fillText(map ? '地図: 国土地理院（地理院タイル）' : '', P, H - P + 10);
+    g.textAlign = 'right'; g.fillStyle = C.ink2; f(24, 700); g.fillText('#ふたりログ', W - P, H - P + 10); g.textAlign = 'left';
+    return new Promise(function(res, rej) { c.toBlob(function(b) { if (b) res(b); else rej(new Error('画像にできません')); }, 'image/png'); });
+  });
+}
+
+// ============================================================
 // Mod_Misc : 記録＋・横断検索・設定・接続・共有メニュー
 // ============================================================
 
 // ---- 記録＋（写真なしなら 3 操作: ＋ → タイトル → 記録する） ----
-ACT.quick = function() { if (APP.tab === 'memo') noteForm(null); else if (APP.tab === 'body') bodyRecord(); else openLogForm(); };
+// 押すとボタンの上に「ログ・メモ・からだ」の小窓。今のタブの種類を一番下（指の近く）に置く
+ACT.quick = function() {
+  if ($('fabMenu')) { closeFabMenu(); return; }
+  var cur = APP.tab === 'memo' || APP.tab === 'body' ? APP.tab : 'log', l = ADD_TABS.filter(function(t) { return t[0] !== cur; }).concat(ADD_TABS.filter(function(t) { return t[0] === cur; }));
+  var desc = { log: 'お店・旅行・作品の記録', memo: 'つぶやき・気になるもの', body: '体調と習慣' };
+  var el = document.createElement('div');
+  el.id = 'fabMenu'; el.className = 'fabmenu';
+  el.innerHTML = '<div class="fabpop" role="menu" aria-label="記録の種類">' + l.map(function(t) { return '<button type="button" role="menuitem" class="' + (t[0] === cur ? 'on' : '') + '" data-act="quickAdd" data-v="' + t[0] + '">' + icon(t[2]) + '<span><b>' + t[1] + '</b><small>' + desc[t[0]] + '</small></span></button>'; }).join('') + '</div>';
+  el.addEventListener('click', function(e) { if (e.target === el) closeFabMenu(); });
+  document.body.appendChild(el);
+  $('fab').classList.add('open');
+  var b = el.querySelector('.on'); if (b) b.focus();
+};
+function closeFabMenu() { var m = $('fabMenu'); if (m) m.remove(); $('fab').classList.remove('open'); }
+ACT.quickAdd = function(el) { closeFabMenu(); var v = el.dataset.v; if (v === 'memo') noteForm(null); else if (v === 'body') bodyRecord(); else openLogForm(); };
+document.addEventListener('keydown', function(e) { if (e.key === 'Escape' && $('fabMenu')) closeFabMenu(); });
 
 // ---- 横断検索 ----
 ACT.search = function() {

@@ -1,5 +1,5 @@
 // 端末内の画面を即座に返す（通信を待たない）。更新は裏で取得し、次回の起動から反映する
-const CACHE = 'couplelog-app-8aebdc1220f3', INBOX = 'couplelog-inbox';
+const CACHE = 'couplelog-app-563b8c225f2b', INBOX = 'couplelog-inbox';
 const ASSETS = ["./app.css","./app.js","./vendor/leaflet.js","./vendor/leaflet.css","./icon-192.png","./icon-512.png","./manifest.json","./index.html","./config.js"];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
@@ -20,4 +20,9 @@ self.addEventListener('fetch', e => {
   if (req.method === 'POST' && url.pathname.endsWith('/share')) return e.respondWith(receive(req));
   if (req.method !== 'GET') return;
   e.respondWith(caches.open(CACHE).then(c => c.match(req.mode === 'navigate' ? './index.html' : req, { ignoreSearch: true })).then(hit => hit || fetch(req)));
+});
+// お知らせの通知を押したら、開いている画面へ（なければ開く）
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(l => l.length ? l[0].focus() : self.clients.openWindow('./')));
 });
