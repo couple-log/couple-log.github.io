@@ -506,7 +506,7 @@ function uploadPhotos() {
           if (!log) return fail(p, '写真の元の記録が見つかりません');
           var cur = log.photoIds || '', ids = splitList(cur);
           if (ids.indexOf(p.id) < 0) ids.push(p.id);
-          return store.save(type, p.logId, { photoIds: ids.join(',') }, { photoIds: cur }, false).then(function() { p.state = 'done'; return photoPut(p); }).then(refreshPending);
+          return store.save(type, p.logId, { photoIds: ids.join(',') }, { photoIds: cur }, false).then(function() { p.state = 'done'; delete p.orig; delete p.edit; return photoPut(p); }).then(refreshPending);
         }, function(e) {
           if (e.code === 'NETWORK' || e.code === 'UNAUTHORIZED') throw e;
           p.tries = (p.tries || 0) + 1;
@@ -1192,6 +1192,331 @@ INPUT.tagCommit = function() { if (!document.activeElement || document.activeEle
 document.addEventListener('keydown', function(e) { if (e.key === 'Enter' && e.target.id === 'tagInput' && !e.isComposing) { e.preventDefault(); commitTagInput(); } });
 
 // ============================================================
+// Mod_Photo : 写真の編集（回転・傾き・切り抜き・明るさや色・被写体ごとのおまかせ）
+// 端末の中だけで描き直す（外の部品・通信なし）。編集できるのは、まだ送っていない写真（drafts）
+// 元の写真（p.orig）と編集の値（p.edit）を端末に残すので、何度直しても画質は落ちない。送ったら元は消す
+// ============================================================
+var PE_ADJ = [ // [項目, 名前, 最小, 最大]
+  ['exposure', '明るさ', -100, 100], ['contrast', 'コントラスト', -100, 100], ['highlights', 'ハイライト', -100, 100], ['shadows', 'シャドウ', -100, 100],
+  ['saturation', '彩度', -100, 100], ['vibrance', '自然な彩度', -100, 100], ['temp', '色温度', -100, 100], ['tint', '色かぶり', -100, 100],
+  ['sharpen', 'シャープ', 0, 100], ['soft', 'ふんわり', 0, 100], ['vignette', '周辺を暗く', -100, 100], ['fade', 'フェード', 0, 100]
+];
+// 被写体ごとのおまかせ。値は「強さ 100%」のとき。auto は写真から計算する
+var PE_PRESETS = [
+  ['none', 'なし', '何もしない', {}],
+  ['auto', '自動補正', '明るさと色かぶりを写真に合わせて整える', null],
+  ['portrait', 'ポートレート', '肌をやわらかく明るく、周りを少し落とす', { exposure: 8, contrast: -8, highlights: -18, shadows: 14, saturation: -6, vibrance: 10, temp: 8, soft: 28, vignette: 20 }],
+  ['people', '人物', '集合写真やスナップ。顔を明るく自然な肌色に', { exposure: 7, contrast: 6, highlights: -10, shadows: 18, vibrance: 12, temp: 5, tint: 3, sharpen: 15 }],
+  ['food', '食事', '暖かく鮮やかに、照りを出す', { exposure: 10, contrast: 12, highlights: -12, shadows: 8, saturation: 10, vibrance: 22, temp: 14, sharpen: 22, vignette: 10 }],
+  ['night', '夜景', '暗い所を持ち上げ、明かりのにじみを抑える', { exposure: 4, contrast: 14, highlights: -35, shadows: 32, saturation: 6, vibrance: 14, temp: -10, sharpen: 10 }],
+  ['scenery', '風景', '空と緑をくっきり、遠くまで', { contrast: 12, highlights: -22, shadows: 12, saturation: 6, vibrance: 28, temp: -3, sharpen: 25, vignette: 8 }],
+  ['indoor', '室内', '暗い部屋と電球の黄色みを整える', { exposure: 16, contrast: 4, highlights: -8, shadows: 22, vibrance: 8, temp: -16, tint: 2, sharpen: 8 }],
+  ['film', 'フィルム', '淡く、少し褪せた色', { contrast: -6, highlights: -10, shadows: 6, saturation: -14, temp: 8, vignette: 16, fade: 22 }],
+  ['mono', 'モノクロ', '白黒。陰影を強めに', { contrast: 20, highlights: -10, shadows: 6, saturation: -100, sharpen: 12, vignette: 10 }]
+];
+var PE_ASPECTS = [['free', '自由', 0], ['orig', '元の比率', -1], ['1:1', '1:1', 1], ['4:3', '4:3', 4 / 3], ['3:4', '3:4', 3 / 4], ['16:9', '16:9', 16 / 9]];
+var PE = null;
+
+function peDefault() { return { rot: 0, flip: false, angle: 0, crop: { x: 0, y: 0, w: 1, h: 1 }, aspect: 'free', preset: 'none', amt: 100, adj: {}, auto: {} }; }
+function pePreset(k) { return PE_PRESETS.filter(function(p) { return p[0] === k; })[0] || PE_PRESETS[0]; }
+function peClamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+// 効く値 = おまかせ × 強さ + 自分で動かした量
+function peVals(P) {
+  var pr = pePreset(P.preset), base = P.preset === 'auto' ? P.auto || {} : pr[3] || {}, k = (P.amt === undefined ? 100 : P.amt) / 100, out = {};
+  PE_ADJ.forEach(function(a) { out[a[0]] = peClamp(Math.round(((base[a[0]] || 0) * k + (Number((P.adj || {})[a[0]]) || 0)) * 10) / 10, a[2], a[3]); });
+  return out;
+}
+function peEdited(P) {
+  var v = peVals(P), c = P.crop;
+  return P.rot % 4 !== 0 || P.flip || P.angle !== 0 || c.x > 0.001 || c.y > 0.001 || c.w < 0.999 || c.h < 0.999 || PE_ADJ.some(function(a) { return v[a[0]] !== 0; });
+}
+
+// ---- 形（回転・反転・傾き・切り抜き） ----
+function peFrame(sw, sh, rot) { return rot % 2 ? { W: sh, H: sw } : { W: sw, H: sh }; }
+// 傾けても四隅に空白が出ないよう拡大する量
+function peZoom(W, H, deg) { var a = Math.abs(deg) * Math.PI / 180; return Math.cos(a) + Math.max(W / H, H / W) * Math.sin(a); }
+function peDraw(ctx, src, P, ow, oh, crop) {
+  var sw = src.width, sh = src.height, f = peFrame(sw, sh, P.rot), c = crop || P.crop, k = ow / (c.w * f.W), ky = oh / (c.h * f.H);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, ow, oh);
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  ctx.scale(k, ky);
+  ctx.translate(-c.x * f.W + f.W / 2, -c.y * f.H + f.H / 2);
+  ctx.rotate(P.angle * Math.PI / 180);
+  var z = peZoom(f.W, f.H, P.angle);
+  ctx.scale(z * (P.flip ? -1 : 1), z);
+  ctx.rotate((P.rot % 4) * Math.PI / 2);
+  ctx.drawImage(src, -sw / 2, -sh / 2);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+}
+// 比率 r（横÷縦、画素で）の、枠に収まるいちばん大きい切り抜き（中央）
+function peFitAspect(W, H, r) {
+  if (!r) return { x: 0, y: 0, w: 1, h: 1 };
+  var w = 1, h = W / (H * r);
+  if (h > 1) { h = 1; w = H * r / W; }
+  return { x: (1 - w) / 2, y: (1 - h) / 2, w: w, h: h };
+}
+function peRatio(P, W, H) { var a = PE_ASPECTS.filter(function(x) { return x[0] === P.aspect; })[0]; return !a || !a[2] ? 0 : a[2] < 0 ? W / H : a[2]; } // W・H は回したあとの向き
+
+// ---- 色（明るさ・コントラスト・色温度など）。画素ごとの計算は表（LUT）にまとめる ----
+function peTone(x, v) {
+  var y = x * Math.pow(2, v.exposure / 100), h = v.highlights / 100, s = v.shadows / 100, c = v.contrast / 100, f = v.fade / 100;
+  if (h < 0) y = y / (1 + (-h) * 0.25 * y * y); else if (h > 0) y = y * (1 + h * 0.2 * y);
+  y = peClamp(y, 0, 1);
+  y += s * 1.5 * y * (1 - y) * (1 - y);
+  y = peClamp(y, 0, 1);
+  if (c > 0) { var sm = y * y * (3 - 2 * y); y = y + (sm - y) * c; y = 0.5 + (y - 0.5) * (1 + c * 0.25); }
+  else if (c < 0) y = 0.5 + (y - 0.5) * (1 + c * 0.5);
+  y = f * 0.12 + y * (1 - f * 0.2);
+  return peClamp(y, 0, 1);
+}
+function peLuts(v) {
+  var off = [v.temp * 0.22 + v.tint * 0.08, -v.tint * 0.16, -v.temp * 0.22 + v.tint * 0.08];
+  return off.map(function(o) { var t = new Uint8ClampedArray(256); for (var i = 0; i < 256; i++) t[i] = Math.round(peTone(peClamp((i + o) / 255, 0, 1), v) * 255); return t; });
+}
+// 横・縦の箱ぼかし（シャープとふんわりに使う）
+function peBlur(d, w, h, r) {
+  var tmp = new Float32Array(w * h * 3), out = new Uint8ClampedArray(w * h * 3), n = 2 * r + 1, x, y, ch, s, i;
+  for (y = 0; y < h; y++) for (ch = 0; ch < 3; ch++) {
+    s = 0;
+    for (x = -r; x <= r; x++) s += d[(y * w + peClamp(x, 0, w - 1)) * 4 + ch];
+    for (x = 0; x < w; x++) { tmp[(y * w + x) * 3 + ch] = s / n; s += d[(y * w + Math.min(w - 1, x + r + 1)) * 4 + ch] - d[(y * w + Math.max(0, x - r)) * 4 + ch]; }
+  }
+  for (x = 0; x < w; x++) for (ch = 0; ch < 3; ch++) {
+    s = 0;
+    for (y = -r; y <= r; y++) s += tmp[(peClamp(y, 0, h - 1) * w + x) * 3 + ch];
+    for (y = 0; y < h; y++) { i = (y * w + x) * 3 + ch; out[i] = s / n; s += tmp[(Math.min(h - 1, y + r + 1) * w + x) * 3 + ch] - tmp[(Math.max(0, y - r) * w + x) * 3 + ch]; }
+  }
+  return out;
+}
+function peBlurRadius(w, h) { return Math.max(1, Math.round(Math.max(w, h) / 320)); }
+// src: 形を整えた画素（RGBA）。dst に色を付けて書く。blur は要るときだけ渡す
+function peApply(src, dst, w, h, v, blur) {
+  var L = peLuts(v), lr = L[0], lg = L[1], lb = L[2], sat = 1 + v.saturation / 100, vib = v.vibrance / 100, sh = v.sharpen / 100 * 1.2, so = v.soft / 100 * 0.6, vg = v.vignette / 100;
+  var cx = w / 2, cy = h / 2, x, y, i, j, r, g, b, br, bg, bb, lum, mx, mn, k, d;
+  for (y = 0; y < h; y++) for (x = 0; x < w; x++) {
+    i = (y * w + x) * 4; r = src[i]; g = src[i + 1]; b = src[i + 2];
+    if (blur) {
+      j = (y * w + x) * 3; br = blur[j]; bg = blur[j + 1]; bb = blur[j + 2];
+      if (sh) { r += (r - br) * sh; g += (g - bg) * sh; b += (b - bb) * sh; }
+      if (so) { r += (Math.max(r, br) - r) * so + (br - r) * so * 0.5; g += (Math.max(g, bg) - g) * so + (bg - g) * so * 0.5; b += (Math.max(b, bb) - b) * so + (bb - b) * so * 0.5; }
+    }
+    r = lr[r < 0 ? 0 : r > 255 ? 255 : r | 0]; g = lg[g < 0 ? 0 : g > 255 ? 255 : g | 0]; b = lb[b < 0 ? 0 : b > 255 ? 255 : b | 0];
+    if (sat !== 1 || vib) {
+      lum = 0.299 * r + 0.587 * g + 0.114 * b; mx = Math.max(r, g, b); mn = Math.min(r, g, b);
+      k = sat * (1 + vib * (1 - (mx - mn) / 255));
+      r = lum + (r - lum) * k; g = lum + (g - lum) * k; b = lum + (b - lum) * k;
+    }
+    if (vg) { d = ((x - cx) * (x - cx) / (cx * cx) + (y - cy) * (y - cy) / (cy * cy)) / 2; k = 1 - vg * 0.55 * d * Math.sqrt(d); r *= k; g *= k; b *= k; }
+    dst[i] = r; dst[i + 1] = g; dst[i + 2] = b; dst[i + 3] = src[i + 3];
+  }
+}
+// 自動補正の値（明るさの平均・暗い所と明るい所の幅・色かぶり）。強く直しすぎない
+function peAutoVals(d, w, h) {
+  var hist = new Array(256).fill(0), n = 0, sr = 0, sg = 0, sb = 0, step = Math.max(1, Math.floor(w * h / 40000)), i, l;
+  for (i = 0; i < w * h; i += step) {
+    var r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2];
+    l = Math.round(0.299 * r + 0.587 * g + 0.114 * b); hist[l]++; n++;
+    if (l > 40 && l < 220) { sr += r; sg += g; sb += b; }
+  }
+  var pct = function(p) { var c = 0; for (var j = 0; j < 256; j++) { c += hist[j]; if (c >= n * p) return j; } return 255; };
+  var lo = pct(0.02), hi = pct(0.98), mid = pct(0.5), out = {};
+  out.exposure = Math.round(peClamp(100 * Math.log(118 / Math.max(20, mid)) / Math.LN2 * 0.8, -60, 60));
+  out.contrast = Math.round(peClamp((210 - (hi - lo)) / 3, -10, 35));
+  out.highlights = hi > 248 ? -22 : 0;
+  out.shadows = lo < 10 ? 16 : 6;
+  var s = sr + sg + sb;
+  if (s > 0) { out.temp = Math.round(peClamp((sb - sr) / s * 300, -25, 25)); out.tint = Math.round(peClamp((sg - (sr + sb) / 2) / s * 300, -20, 20)); }
+  out.vibrance = 10;
+  return out;
+}
+// 画面に描く（ctx に w×h で）。形と色を全部かける
+function peRender(ctx, src, P, w, h, crop, cache) {
+  var key = [w, h, P.rot, P.flip, P.angle, JSON.stringify(crop || P.crop)].join('|'), v = peVals(P);
+  if (!cache || cache.key !== key) {
+    peDraw(ctx, src, P, w, h, crop);
+    var base = ctx.getImageData(0, 0, w, h);
+    cache = { key: key, base: base, blur: null };
+  }
+  var out = ctx.createImageData(w, h);
+  if ((v.sharpen || v.soft) && !cache.blur) cache.blur = peBlur(cache.base.data, w, h, peBlurRadius(w, h));
+  peApply(cache.base.data, out.data, w, h, v, v.sharpen || v.soft ? cache.blur : null);
+  ctx.putImageData(out, 0, 0);
+  return cache;
+}
+
+// ---- 編集の画面 ----
+function peCanvas(w, h) { var c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; }
+function peSmall(img, side) { var k = Math.min(1, side / Math.max(img.width, img.height)), c = peCanvas(img.width * k, img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); return c; }
+// id: 端末にある送る前の写真。done: 保存したあと（一覧を描き直す）
+function openPhotoEditor(id, done) {
+  photoGet(id).then(function(p) {
+    if (!p || !p.full) throw new Error('写真が見つかりません');
+    return loadImage(p.orig || p.full).then(function(img) {
+      var small = peSmall(img, 1100), P = p.edit ? JSON.parse(JSON.stringify(p.edit)) : peDefault();
+      var ad = small.getContext('2d').getImageData(0, 0, small.width, small.height);
+      P.auto = peAutoVals(ad.data, small.width, small.height);
+      PE = { id: id, p: p, img: img, small: small, P: P, first: JSON.stringify(P), mode: 'preset', cache: null, done: done, hold: false };
+      var el = openSheet('写真の編集', '<div class="pe"><div class="pestage" id="peStage"><canvas id="peCv" aria-label="編集中の写真"></canvas><div class="pecrop" id="peCrop" hidden><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div></div>' +
+        '<p class="muted pehint" id="peHint"></p>' +
+        '<div class="seg pemodes" id="peModes"></div><div id="pePanel"></div>' +
+        '<div class="form-foot stick"><button type="button" class="btn" data-act="peReset">元に戻す</button><button type="button" class="btn" data-act="closeSheet">やめる</button><button type="button" class="btn primary" data-act="peSave">保存</button></div></div>', { onClose: function() { PE = null; } });
+      el.querySelector('.sheet').classList.add('pesheet');
+      peBind();
+      peDrawPanel();
+    });
+  }).catch(function(e) { toast(e.message || '写真を開けません'); });
+}
+ACT.phEdit = function(el) {
+  var inLog = !!el.closest('#logForm');
+  openPhotoEditor(el.dataset.id, function() { if (inLog) { if (LF && $('logForm')) drawLogForm(); } else drawPfPhotos(); });
+};
+function peDrawPanel() {
+  if (!PE) return;
+  var P = PE.P, m = PE.mode, h = '';
+  $('peModes').innerHTML = [['preset', 'おまかせ'], ['adj', '調整'], ['crop', '切り抜き・回転']].map(function(x) { return '<button type="button" class="' + (m === x[0] ? 'on' : '') + '" data-act="peMode" data-v="' + x[0] + '" aria-pressed="' + (m === x[0]) + '">' + x[1] + '</button>'; }).join('');
+  if (m === 'preset') {
+    h = '<div class="pepresets">' + PE_PRESETS.map(function(pr) { return '<button type="button" class="' + (P.preset === pr[0] ? 'on' : '') + '" data-act="pePreset" data-v="' + pr[0] + '" aria-pressed="' + (P.preset === pr[0]) + '"><canvas data-k="' + pr[0] + '" width="72" height="72"></canvas><span>' + esc(pr[1]) + '</span></button>'; }).join('') + '</div>';
+    var cur = pePreset(P.preset);
+    if (P.preset !== 'none') h += '<p class="muted">' + esc(cur[2]) + '</p><label class="perow"><span>強さ</span><input type="range" min="0" max="150" step="5" value="' + P.amt + '" data-input="peAmt" aria-label="強さ"><b id="peAmtV">' + P.amt + '%</b></label>';
+    else h += '<p class="muted">被写体に合うものを選ぶと、明るさや色がまとめて整います。選んだあと「調整」で細かく直せます。</p>';
+  } else if (m === 'adj') {
+    var v = peVals(P);
+    h = (P.preset !== 'none' ? '<p class="muted">「' + esc(pePreset(P.preset)[1]) + '」をかけた上での値です。</p>' : '') + '<div class="peadj">' + PE_ADJ.map(function(a) {
+      return '<label class="perow"><span>' + a[1] + '</span><input type="range" name="' + a[0] + '" min="' + a[2] + '" max="' + a[3] + '" step="1" value="' + v[a[0]] + '" data-input="peAdj" aria-label="' + a[1] + '"><b data-v="' + a[0] + '">' + peNum(v[a[0]]) + '</b></label>';
+    }).join('') + '</div>';
+  } else {
+    h = '<div class="petools"><button type="button" class="btn small" data-act="peRot" data-v="-1">左に回す</button><button type="button" class="btn small" data-act="peRot" data-v="1">右に回す</button><button type="button" class="btn small' + (P.flip ? ' on' : '') + '" data-act="peFlip" aria-pressed="' + !!P.flip + '">左右反転</button></div>' +
+      '<label class="perow"><span>傾き</span><input type="range" min="-15" max="15" step="0.5" value="' + P.angle + '" data-input="peAngle" aria-label="傾き"><b id="peAngV">' + peNum(P.angle) + '°</b></label>' +
+      '<div class="chips wrap peasp">' + PE_ASPECTS.map(function(a) { return '<button type="button" class="chip ' + (P.aspect === a[0] ? 'on' : '') + '" data-act="peAspect" data-v="' + a[0] + '">' + a[1] + '</button>'; }).join('') + '</div>';
+  }
+  $('pePanel').innerHTML = h;
+  $('peHint').textContent = m === 'crop' ? '枠の角を動かして切り抜きます。枠の中をドラッグすると位置が変わります' : '写真を押している間は、元の写真が見えます';
+  peSoon();
+  if (m === 'preset') setTimeout(peThumbs, 30);
+}
+function peNum(n) { return (n > 0 ? '+' : '') + n; }
+// おまかせの小さい見本（写真の中央を正方形で）
+function peThumbs() {
+  if (!PE) return;
+  var s = PE.small, side = Math.min(s.width, s.height), tiny = peCanvas(72, 72);
+  tiny.getContext('2d').drawImage(s, (s.width - side) / 2, (s.height - side) / 2, side, side, 0, 0, 72, 72);
+  var base = tiny.getContext('2d').getImageData(0, 0, 72, 72), blur = peBlur(base.data, 72, 72, 1);
+  document.querySelectorAll('.pepresets canvas').forEach(function(cv) {
+    var P = { preset: cv.dataset.k, amt: 100, adj: {}, auto: PE.P.auto }, v = peVals(P), ctx = cv.getContext('2d'), out = ctx.createImageData(72, 72);
+    peApply(base.data, out.data, 72, 72, v, blur);
+    ctx.putImageData(out, 0, 0);
+  });
+}
+var peRaf = 0;
+function peSoon() { if (peRaf) return; peRaf = requestAnimationFrame(function() { peRaf = 0; pePaint(); }); }
+function pePaint() {
+  if (!PE) return;
+  var cv = $('peCv'), P = PE.P, s = PE.small, f = peFrame(s.width, s.height, P.rot), crop = PE.mode === 'crop' ? { x: 0, y: 0, w: 1, h: 1 } : P.crop;
+  var w = PE.hold ? s.width : Math.round(f.W * crop.w), h = PE.hold ? s.height : Math.round(f.H * crop.h);
+  if (cv.width !== w || cv.height !== h) { cv.width = Math.max(1, w); cv.height = Math.max(1, h); PE.cache = null; }
+  var ctx = cv.getContext('2d');
+  if (PE.hold) { peDraw(ctx, s, peDefault(), cv.width, cv.height); PE.cache = null; }
+  else PE.cache = peRender(ctx, s, P, cv.width, cv.height, crop, PE.cache);
+  $('peStage').classList.toggle('cropping', PE.mode === 'crop');
+  peCropBox();
+}
+// 切り抜きの枠を、画面の写真の上に重ねる
+function peCropBox() {
+  var box = $('peCrop'), cv = $('peCv');
+  if (!box || !cv) return;
+  box.hidden = PE.mode !== 'crop';
+  if (box.hidden) return;
+  var c = PE.P.crop;
+  box.style.left = (cv.offsetLeft + c.x * cv.offsetWidth) + 'px'; box.style.top = (cv.offsetTop + c.y * cv.offsetHeight) + 'px';
+  box.style.width = (c.w * cv.offsetWidth) + 'px'; box.style.height = (c.h * cv.offsetHeight) + 'px';
+}
+// 枠を動かした結果（d: 動かした量（写真の幅・高さを 1 とする）、h: 角 nw/ne/sw/se か、中ごと move）
+function peMoveCrop(c0, h, dx, dy, r, W, H) {
+  var MIN = 0.08, c = { x: c0.x, y: c0.y, w: c0.w, h: c0.h };
+  if (h === 'move') { c.x = peClamp(c0.x + dx, 0, 1 - c0.w); c.y = peClamp(c0.y + dy, 0, 1 - c0.h); return c; }
+  var L = c0.x, T = c0.y, R = c0.x + c0.w, B = c0.y + c0.h;
+  if (h.indexOf('w') >= 0) L = peClamp(L + dx, 0, R - MIN); else R = peClamp(R + dx, L + MIN, 1);
+  if (h.indexOf('n') >= 0) T = peClamp(T + dy, 0, B - MIN); else B = peClamp(B + dy, T + MIN, 1);
+  c = { x: L, y: T, w: R - L, h: B - T };
+  if (r) { // 比率を保つ: 幅に合わせて高さを決め、はみ出すなら高さに合わせる
+    var hh = c.w * W / (H * r), ax = h.indexOf('w') >= 0 ? R : L, ay = h.indexOf('n') >= 0 ? B : T, maxH = h.indexOf('n') >= 0 ? ay : 1 - ay, maxW = h.indexOf('w') >= 0 ? ax : 1 - ax;
+    if (hh > maxH) { hh = maxH; }
+    var ww = hh * H * r / W;
+    if (ww > maxW) { ww = maxW; hh = ww * W / (H * r); }
+    c.w = ww; c.h = hh;
+    c.x = h.indexOf('w') >= 0 ? ax - ww : ax; c.y = h.indexOf('n') >= 0 ? ay - hh : ay;
+  }
+  return c;
+}
+function peBind() {
+  var stage = $('peStage'), drag = null;
+  stage.addEventListener('pointerdown', function(e) {
+    if (!PE) return;
+    if (PE.mode !== 'crop') { PE.hold = true; pePaint(); stage.setPointerCapture(e.pointerId); return; }
+    var t = e.target, h = t.dataset && t.dataset.h ? t.dataset.h : t.id === 'peCrop' ? 'move' : null;
+    if (!h) return;
+    e.preventDefault();
+    drag = { h: h, x: e.clientX, y: e.clientY, c: Object.assign({}, PE.P.crop) };
+    stage.setPointerCapture(e.pointerId);
+  });
+  stage.addEventListener('pointermove', function(e) {
+    if (!PE || !drag) return;
+    var cv = $('peCv'), s = PE.small, f = peFrame(s.width, s.height, PE.P.rot);
+    PE.P.crop = peMoveCrop(drag.c, drag.h, (e.clientX - drag.x) / cv.offsetWidth, (e.clientY - drag.y) / cv.offsetHeight, peRatio(PE.P, f.W, f.H), f.W, f.H);
+    peCropBox();
+  });
+  var up = function() { if (!PE) return; if (PE.hold) { PE.hold = false; pePaint(); } drag = null; };
+  stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up); stage.addEventListener('pointerleave', up);
+  stage.addEventListener('contextmenu', function(e) { e.preventDefault(); });
+}
+ACT.peMode = function(el) { PE.mode = el.dataset.v; PE.cache = null; peDrawPanel(); };
+ACT.pePreset = function(el) {
+  var P = PE.P;
+  if (P.preset !== el.dataset.v) { P.preset = el.dataset.v; P.amt = 100; P.adj = {}; }
+  peDrawPanel();
+};
+INPUT.peAmt = function(el) { PE.P.amt = Number(el.value); $('peAmtV').textContent = el.value + '%'; peSoon(); };
+// 「調整」の値は、おまかせの値との差として持つ
+INPUT.peAdj = function(el) {
+  var P = PE.P, k = el.name, now = peVals(Object.assign({}, P, { adj: Object.assign({}, P.adj, { [k]: 0 }) }))[k];
+  P.adj = Object.assign({}, P.adj); P.adj[k] = Number(el.value) - now;
+  var b = el.parentNode.querySelector('b'); if (b) b.textContent = peNum(Number(el.value));
+  peSoon();
+};
+INPUT.peAngle = function(el) { PE.P.angle = Number(el.value); $('peAngV').textContent = peNum(PE.P.angle) + '°'; PE.cache = null; peSoon(); };
+function peResetCrop() { var s = PE.small, f = peFrame(s.width, s.height, PE.P.rot); PE.P.crop = peFitAspect(f.W, f.H, peRatio(PE.P, f.W, f.H)); }
+ACT.peRot = function(el) { var P = PE.P; P.rot = (P.rot + (el.dataset.v === '-1' ? 3 : 1)) % 4; peResetCrop(); PE.cache = null; peDrawPanel(); };
+ACT.peFlip = function() { PE.P.flip = !PE.P.flip; PE.cache = null; peDrawPanel(); };
+ACT.peAspect = function(el) { PE.P.aspect = el.dataset.v; peResetCrop(); peDrawPanel(); };
+ACT.peReset = function() { var a = PE.P.auto; PE.P = peDefault(); PE.P.auto = a; PE.cache = null; peDrawPanel(); toast('元の写真に戻しました（保存するまで写真は変わりません）'); };
+// 保存: 元の写真から大きく描き直し、送る用（1600）と一覧用（640）を作り直す
+ACT.peSave = function(el) {
+  if (!PE) return;
+  var me = PE, P = me.P, p = me.p;
+  if (JSON.stringify(P) === me.first) { closeSheet(); return; }
+  el.disabled = true; el.textContent = '保存中…';
+  setTimeout(function() {
+    var f = peFrame(me.img.width, me.img.height, P.rot), w = f.W * P.crop.w, h = f.H * P.crop.h, k = Math.min(1, 1600 / Math.max(w, h));
+    var cv = peCanvas(w * k, h * k), done;
+    try { peRender(cv.getContext('2d'), me.img, P, cv.width, cv.height, P.crop, null); } catch (e) { el.disabled = false; el.textContent = '保存'; toast('写真が大きすぎて編集できません'); return; }
+    var edited = peEdited(P);
+    done = edited ? Promise.all([shrink(cv, 1600), shrink(cv, 640)]) : loadImage(p.orig || p.full).then(function(img) { return Promise.all([shrink(img, 1600), shrink(img, 640)]); });
+    done.then(function(b) {
+      if (!p.orig) p.orig = p.full;
+      p.full = b[0]; p.thumb = b[1].type === b[0].type ? b[1] : b[0]; p.mime = b[0].type;
+      if (edited) p.edit = Object.assign({}, P, { auto: {} }); else { delete p.edit; }
+      return photoGet(p.id).then(function(cur) { if (!cur) throw new Error('この写真は外されました'); return photoPut(p); });
+    }).then(function() {
+      ['full', 'thumb'].forEach(function(s) { var u = photoUrls[p.id + ':' + s]; if (u) URL.revokeObjectURL(u); photoUrls[p.id + ':' + s] = URL.createObjectURL(p[s]); });
+      if (PE === me) closeSheet();
+      if (me.done) me.done();
+      toast(edited ? '写真を直しました' : '元の写真に戻しました');
+    }).catch(function(e) { el.disabled = false; el.textContent = '保存'; toast(e.message || '保存できませんでした'); });
+  }, 30);
+};
+
+// ============================================================
 // Mod_Log : ログの一覧（写真 / ブログ / カード / 表 / 地図）・詳細・再訪・タイムカプセル
 // ============================================================
 var LV = { view: ['photo', 'blog', 'card'].indexOf(prefs().logView) >= 0 ? prefs().logView : 'photo', q: '', cat: '', sub: '', rating: '', author: '', sort: 'new', shown: 30, open: false, capsule: 0, capsuleOff: false, long: {} };
@@ -1425,7 +1750,7 @@ function drawLogForm() {
     sec('分類', '<div class="chips wrap">' + Object.keys(cats()).concat(v.category && !cats()[v.category] ? [v.category] : []).map(function(k) { return '<button type="button" class="chip ' + (k === v.category ? 'on' : '') + '" data-act="lfCat" data-v="' + esc(k) + '">' + esc(k) + '</button>'; }).join('') + '</div><div class="two"><select name="subCategory" data-change="lf" aria-label="中分類">' + options([['', '中分類']].concat(c.sub), v.subCategory) + '</select>' + (c.prices.length ? '<select name="price" data-change="lf" aria-label="価格帯・時間">' + options([['', v.category === 'レシピ' ? '所要時間' : '価格帯']].concat(c.prices), v.price) + '</select>' : '') + '</div>') +
     sec('総合評価', '<div class="guide">' + RATE_GUIDE.map(function(g) { var on = (v.rating || 0) === g[0]; return '<button type="button" class="' + (on ? 'on' : '') + '" data-act="lfRate" data-v="' + g[0] + '" aria-pressed="' + on + '"><span class="st">' + g[0] + '.0</span><span class="grow"><b>' + g[1] + '</b><span class="muted blk">' + g[2] + '</span></span></button>'; }).join('') + '</div>', 'もう一度押すと未評価') +
     (c.scores.length ? sec('項目別の評価', '<div class="scores">' + c.scores.map(function(t, i) { return '<div><span>' + esc(t) + '</span>' + scoreDots('s' + (i + 1)) + '</div>'; }).join('') + '</div>', '任意') : '') +
-    sec('写真', '<div class="fphotos">' + ph.map(function(f, i) { return '<div>' + photoTag(f.p, 'thumb') + '<button type="button" class="n" data-act="lfMark" data-n="' + (i + 1) + '" aria-label="写真' + (i + 1) + 'を本文に入れる">本文へ ' + (i + 1) + '</button><button type="button" class="x" data-act="lfDel" data-kind="' + f.kind + '" data-key="' + esc(f.key) + '" aria-label="写真を外す">' + icon('close') + '</button></div>'; }).join('') + '<label>' + icon('camera') + '<input type="file" accept="image/*" multiple data-change="lfFile" aria-label="写真を選ぶ"></label></div>' + (ph.length ? '<p class="muted hint">「本文へ」を押すと、感想・メモのカーソルの位置に写真が入ります（写真→文章→写真の順に並べられます）</p>' : '') + '<div id="lfGps">' + gpsHint() + '</div>', '位置情報は取り除いて保存') +
+    sec('写真', '<div class="fphotos">' + ph.map(function(f, i) { return '<div>' + photoTag(f.p, 'thumb') + (f.kind === 'drafts' ? '<button type="button" class="e" data-act="phEdit" data-id="' + esc(f.key) + '" aria-label="写真' + (i + 1) + 'を編集">' + icon('edit') + '</button>' : '') + '<button type="button" class="n" data-act="lfMark" data-n="' + (i + 1) + '" aria-label="写真' + (i + 1) + 'を本文に入れる">本文へ ' + (i + 1) + '</button><button type="button" class="x" data-act="lfDel" data-kind="' + f.kind + '" data-key="' + esc(f.key) + '" aria-label="写真を外す">' + icon('close') + '</button></div>'; }).join('') + '<label>' + icon('camera') + '<input type="file" accept="image/*" multiple data-change="lfFile" aria-label="写真を選ぶ"></label></div>' + (ph.length ? '<p class="muted hint">「本文へ」を押すと、感想・メモのカーソルの位置に写真が入ります（写真→文章→写真の順に並べられます）。鉛筆を押すと、回転・切り抜き・明るさなどを直せます</p>' : '') + '<div id="lfGps">' + gpsHint() + '</div>', '位置情報は取り除いて保存') +
     sec('感想・メモ', '<textarea name="memo" rows="5" data-input="lf" aria-label="感想・メモ">' + esc(v.memo) + '</textarea>' + (v.category === 'レシピ' ? '<button type="button" class="btn small" data-act="lfRecipe">レシピのひな形</button>' : '')) +
     sec('タグ', tagBox({ list: LF.tags, skip: [WANT_TAG, v.category], weight: function(type, x) { return type === 'log' ? (x.category === v.category ? 5 : 1) : 0.3; }, on: function() { LF.tags = TP.list; saveDraft(); } }), '押すだけで付きます') +
     '<section class="fs"><button type="button" class="moreh" data-act="lfMore" aria-expanded="' + !!LF.more + '"><h3>日時・場所・投稿者</h3><span class="muted ell" id="lfSum">' + esc(lfSummary()) + '</span>' + icon(LF.more ? 'up' : 'down') + '</button>' + (LF.more ? '<div class="two"><input type="datetime-local" name="timestamp" value="' + esc(normDate(v.timestamp).replace(' ', 'T').slice(0, 16)) + '" data-input="lf" aria-label="日時"><select name="author" data-change="lf" aria-label="投稿者">' + options(names(), v.author) + '</select></div><div class="row"><input name="address" value="' + esc(v.address) + '" data-input="lf" placeholder="住所・場所（空ならタイトルで調べます）" aria-label="場所"><button type="button" class="btn small" data-act="lfGeo">調べる</button></div>' : '') + '</section>' +
@@ -1911,7 +2236,7 @@ function drawPfPhotos() {
   var box = $('pfPhotos');
   if (!box || !PF) return;
   var l = PF.ids.filter(function(i) { return PF.removed.indexOf(i) < 0; }).map(function(i) { return ['ids', i]; }).concat(PF.drafts.map(function(i) { return ['drafts', i]; }));
-  box.innerHTML = l.map(function(f) { return '<div>' + photoTag({ id: f[1] }, 'thumb') + '<button type="button" class="x" data-act="pfDel" data-kind="' + f[0] + '" data-key="' + esc(f[1]) + '" aria-label="写真を外す">' + icon('close') + '</button></div>'; }).join('');
+  box.innerHTML = l.map(function(f) { return '<div>' + photoTag({ id: f[1] }, 'thumb') + (f[0] === 'drafts' ? '<button type="button" class="e" data-act="phEdit" data-id="' + esc(f[1]) + '" aria-label="写真を編集">' + icon('edit') + '</button>' : '') + '<button type="button" class="x" data-act="pfDel" data-kind="' + f[0] + '" data-key="' + esc(f[1]) + '" aria-label="写真を外す">' + icon('close') + '</button></div>'; }).join('');
   box.hidden = !l.length;
   watchPhotos(box);
 }
