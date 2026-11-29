@@ -263,3 +263,6 @@ body.fab-left .fab { right: auto; left: max(16px, calc(50% - 304px)); } body.loc
 .wx .wxi { margin-right: 4px; } .cc em .wxi .ic { width: 13px; height: 13px; stroke-width: 1.7; } .cc em { top: 2px; right: 2px; }
 .chart svg.wxm { overflow: visible; color: var(--muted); } .chart svg.wxm path { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; } .chart svg.wxm.m-sun { color: var(--sun); } .chart svg.wxm.m-rain { color: var(--sat); } .chart svg.wxm.m-snow { color: var(--accent); }
 .surl { font-size: 11px; font-family: ui-monospace, monospace; letter-spacing: 0; }
+/* 下から出る画面: 高さはほどほど（最大で画面の 86%）。最後の行が端に隠れないよう下を空ける */
+.sheet { max-height: min(86%, calc(100% - 56px)); } .sheet-body { padding-bottom: calc(22px + env(safe-area-inset-bottom)); }
+.dtrash { display: flex; justify-content: flex-end; margin: 10px 0 2px; } .sadd.danger { color: var(--red); font-weight: 500; }

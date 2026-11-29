@@ -711,9 +711,9 @@ function autoPlans(from, n, opt, yearly) {
 // ============================================================
 // 日付は 'yyyy-MM-dd'。人は '1' / '2'、ふたりの習慣は 'both'（どちらかが付ければ済み）
 // 体調の項目（相手に見せない設定はまとまりごと）
-var BODY_ITEMS = [['weight', '体重'], ['bp', '血圧・脈拍'], ['temp', '基礎体温'], ['period', '生理日'], ['cond', '睡眠・調子・ひとこと'], ['steps', '歩数']];
-var BODY_LINKS = [['', 'なし'], ['weight', '体重を記録した日'], ['bp', '血圧を記録した日'], ['temp', '基礎体温を記録した日'], ['steps', '歩数が目安を超えた日']];
-var BODY_LINK_FIELD = { weight: 'weight', bp: 'bpHigh', temp: 'temp', steps: 'steps' };
+var BODY_ITEMS = [['weight', '体重'], ['bp', '血圧・脈拍'], ['temp', '基礎体温'], ['period', '生理日'], ['cond', '睡眠・調子・ひとこと']];
+var BODY_LINKS = [['', 'なし'], ['weight', '体重を記録した日'], ['bp', '血圧を記録した日'], ['temp', '基礎体温を記録した日']];
+var BODY_LINK_FIELD = { weight: 'weight', bp: 'bpHigh', temp: 'temp' };
 
 // 記録の索引: { hl: {ID: 行}, body: {'日付_人': 行} }
 function habitIndex(hlogs, bodies) {
@@ -736,7 +736,7 @@ function habitScheduled(h, d) {
 function habitDone(h, key, who, ix) {
   if (who === 'both') return habitDone(h, key, '1', ix) || habitDone(h, key, '2', ix);
   var r = ix.hl[hlogId(h.id, key, who)], f = BODY_LINK_FIELD[h.link], b = f && ix.body[key + '_' + who];
-  if (b && b[f] !== null && b[f] !== undefined && b[f] !== '' && (f !== 'steps' || Number(b[f]) >= (Number(h.target) || 1))) return true;
+  if (b && b[f] !== null && b[f] !== undefined && b[f] !== '') return true;
   if (!r) return false;
   return h.kind === 'num' ? Number(r.value) >= (Number(h.target) || 1) : r.done === 'true';
 }
@@ -1336,7 +1336,7 @@ function openLog(id) {
     '<div class="card dscore">' + ratingBlock(x.rating, 'big') + chart + '</div>' +
     '<dl class="facts">' + item('大分類', esc(x.category)) + item('中分類', esc(x.subCategory)) + item('タグ', tags.length ? '<span class="taglist">' + tagButtons(tags) + '</span>' : '') + (catOf(x.category).prices.length || x.price ? item(x.category === 'レシピ' ? '所要時間' : '価格帯', esc(x.price)) : '') + item('場所', place) + '</dl>' +
     (x.memo ? '<div class="text full">' + richText(x.memo, p) + '</div>' : '') +
-    '<div class="form-foot stick"><button type="button" class="btn danger" data-act="logTrash">ゴミ箱へ</button><button type="button" class="btn primary" data-act="logEdit">編集</button></div></div>');
+    '<div class="dtrash"><button type="button" class="sadd danger" data-act="logTrash">この記録をゴミ箱へ移す</button></div><div class="form-foot stick"><button type="button" class="btn" data-act="closeSheet">閉じる</button><button type="button" class="btn primary" data-act="logEdit">編集</button></div></div>');
 }
 ACT.logTrash = function(el) { var id = el.closest('[data-id]').dataset.id; closeSheet(); trashItem('log', id); };
 ACT.logEdit = function(el) { var id = el.closest('[data-id]').dataset.id; closeSheet(); openLogForm({ id: id }); };
@@ -2085,7 +2085,6 @@ function bodyParts(r, who) {
   if (c.period.on && r.period) p.push('生理');
   if (c.cond.on && r.sleep) p.push('睡眠' + r.sleep + 'h');
   if (c.cond.on && r.mood) p.push('調子' + r.mood);
-  if (c.steps.on && r.steps) p.push(Number(r.steps).toLocaleString() + '歩');
   return p;
 }
 function dayHtml(key) {
@@ -2126,7 +2125,7 @@ function bodyRecord(key) {
   if (key > calKey(new Date())) key = calKey(new Date());
   var d = calDay(key), isToday = key === calKey(new Date());
   openSheet('体調・習慣を記録', '<form class="form brec" data-submit="bodyRec" id="bodyRecForm" data-date="' + key + '"><div class="bday"><button type="button" class="icon-btn" data-act="bodyDay" data-v="-1" aria-label="前の日">' + icon('left') + '</button><b>' + (d.getMonth() + 1) + '/' + d.getDate() + '（' + '日月火水木金土'[d.getDay()] + '）' + (isToday ? '<small>きょう</small>' : '') + '</b><button type="button" class="icon-btn" data-act="bodyDay" data-v="1" aria-label="次の日"' + (isToday ? ' disabled' : '') + '>' + icon('right') + '</button>' + wxLine(key) + '</div>' +
-    bodyForm(key, me) + '<div class="lbl">習慣</div>' + habitToday(key) + '</form>', { form: 'bodyRecForm', save: '記録' });
+    bodyForm(key, me) + '<div class="lbl">習慣</div>' + habitToday(key) + '<div class="form-foot stick"><button type="button" class="btn" data-act="closeSheet">閉じる</button><button type="submit" class="btn primary">記録する</button></div></form>', { form: 'bodyRecForm', save: '記録' });
 }
 ACT.bodyDay = function(el) {
   var f = $('bodyRecForm'), k = calKey(calAdd(calDay(f.dataset.date), Number(el.dataset.v)));
@@ -2134,7 +2133,7 @@ ACT.bodyDay = function(el) {
 };
 function bodyNum(f, key, me, r, unit, step, label) {
   var v = r && r[f] !== null && r[f] !== undefined ? r[f] : '', last = bodyLast(f, key, me);
-  return '<label class="bnum"><span>' + label + '</span><span class="bin"><input type="number" name="' + f + '" inputmode="decimal" step="' + step + '" min="0" max="' + (f === 'steps' ? 200000 : 400) + '" value="' + esc(v) + '" placeholder="' + esc(last) + '" aria-label="' + label + '"><small>' + unit + '</small></span></label>';
+  return '<label class="bnum"><span>' + label + '</span><span class="bin"><input type="number" name="' + f + '" inputmode="decimal" step="' + step + '" min="0" max="400" value="' + esc(v) + '" placeholder="' + esc(last) + '" aria-label="' + label + '"><small>' + unit + '</small></span></label>';
 }
 function bodyForm(key, me) {
   var c = bodyCfg(me), r = bodyRow(key, me), h = '';
@@ -2142,7 +2141,6 @@ function bodyForm(key, me) {
   if (c.bp.on) h += bodyNum('bpHigh', key, me, r, '', '1', '血圧 上') + bodyNum('bpLow', key, me, r, '', '1', '下') + bodyNum('pulse', key, me, r, '/分', '1', '脈拍');
   if (c.temp.on) h += bodyNum('temp', key, me, r, '℃', '0.01', '基礎体温');
   if (c.cond.on) h += bodyNum('sleep', key, me, r, '時間', '0.5', '睡眠');
-  if (c.steps.on) h += bodyNum('steps', key, me, r, '歩', '1', '歩数');
   var mood = r && r.mood ? Number(r.mood) : 0, per = r && r.period;
   var extra = (c.cond.on ? '<div class="bmood"><span>調子</span><input type="hidden" name="mood" value="' + (mood || '') + '"><span class="dots">' + [1, 2, 3, 4, 5].map(function(n) { return '<button type="button" class="' + (n === mood ? 'on' : '') + '" data-act="bodyMood" data-v="' + n + '" aria-pressed="' + (n === mood) + '">' + n + '</button>'; }).join('') + '</span></div>' : '') +
     (c.period.on ? '<label class="chip bper' + (per ? ' on' : '') + '"><input type="checkbox" name="period" data-change="bodyPeriod"' + (per ? ' checked' : '') + '>生理</label>' : '') +
@@ -2164,10 +2162,10 @@ function bodySave(set, key) {
 }
 SUBMIT.bodyRec = function(f) {
   var key = f.dataset.date, me = bodyMe(), r = bodyRow(key, me) || {}, set = {}, bad = '';
-  ['weight', 'bpHigh', 'bpLow', 'pulse', 'temp', 'sleep', 'mood', 'steps'].forEach(function(k) {
+  ['weight', 'bpHigh', 'bpLow', 'pulse', 'temp', 'sleep', 'mood'].forEach(function(k) {
     if (!f.elements[k]) return;
     var s = String(f.elements[k].value).trim(), v = s === '' ? null : Number(s);
-    if (v !== null && (isNaN(v) || v < 0 || v > (k === 'steps' ? 200000 : 400))) bad = k;
+    if (v !== null && (isNaN(v) || v < 0 || v > 400)) bad = k;
     var cur = r[k] === undefined || r[k] === '' ? null : r[k];
     if (String(cur === null ? '' : cur) !== String(v === null ? '' : v)) set[k] = v;
   });
@@ -2320,23 +2318,7 @@ ACT.bodySet = function() {
     '<h3 class="stitle">体調の項目（' + esc(myName()) + '）</h3><p class="muted">記録する項目と、' + esc(whoName(bodyOther())) + 'に見せるかを選びます。「自分だけ」の項目は相手の端末に届きません。</p><div class="card list">' + BODY_ITEMS.map(function(it) {
     var x = c[it[0]];
     return '<div class="item bcfg"><span class="grow">' + esc(it[1]) + '</span><label class="swrow"><input type="checkbox" data-change="bodyCfg" data-g="' + it[0] + '" data-k="on"' + (x.on ? ' checked' : '') + '>記録</label><label class="swrow"><input type="checkbox" data-change="bodyCfg" data-g="' + it[0] + '" data-k="share"' + (x.share ? ' checked' : '') + '>見せる</label></div>';
-  }).join('') + '</div><p class="muted">スプレッドシートを直接開ける人には、「自分だけ」の項目も見えます。</p>' +
-    '<h3 class="stitle">歩数の自動記録（Android）</h3><div class="card wxset"><p class="muted">Google Play の「HC Webhook」で、ヘルスコネクトの歩数を決まった時刻に送れます。下の URL を HC Webhook の送り先に貼り、「歩数」だけを選んでください。</p><div id="stepsBox"><button type="button" class="btn small" data-act="stepsKey">' + esc(myName()) + 'の受け取り用 URL を表示</button></div><p class="muted">この URL で書けるのは自分の歩数だけです（記録を読むことはできません）。それでも人には教えないでください。漏れたときは「作り直す」で古い URL を使えなくできます。</p></div>');
-ACT.stepsKey = function(el) {
-  var renew = el.dataset.v === 'renew';
-  if (renew && !el.dataset.sure) { el.dataset.sure = '1'; el.textContent = '本当に作り直す（今の URL は使えなくなる）'; return; }
-  el.disabled = true;
-  callApi('stepsKey', { renew: renew }).then(function(r) {
-    var url = window.APP_ENDPOINT + '?sk=' + r.key;
-    $('stepsBox').innerHTML = '<input class="surl" readonly value="' + esc(url) + '" aria-label="受け取り用 URL"><div class="row"><button type="button" class="btn small" data-act="stepsCopy">コピー</button><button type="button" class="btn small danger" data-act="stepsKey" data-v="renew">作り直す</button></div>';
-    if (renew) toast('作り直しました。HC Webhook の送り先も貼り替えてください');
-  }).catch(function(e) { el.disabled = false; toast(e.message); });
-};
-ACT.stepsCopy = function() {
-  var i = topSheet().querySelector('.surl');
-  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(i.value).then(function() { toast('コピーしました'); }, function() { i.select(); toast('選んだ文字を長押しでコピーしてください'); });
-  else { i.select(); toast('選んだ文字を長押しでコピーしてください'); }
-};
+  }).join('') + '</div><p class="muted">スプレッドシートを直接開ける人には、「自分だけ」の項目も見えます。</p>');
 };
 // 天気の地域: 住所は市区町村まで。位置は丸めてから保存する（GAS でも丸める）
 function wxPlaceName(addr) { var m = String(addr || '').replace(/^日本、?\s*(〒?\d{3}-?\d{4}\s*)?/, '').match(/^(.+?[都道府県])(.+?[市区町村])?/); return m ? m[1] + (m[2] || '') : String(addr || '').slice(0, 20); }
@@ -2432,7 +2414,7 @@ function chartBlock(title, lines, opt) {
 function graphSeries(from, to) {
   var rows = store.list('body'), out = {}, wx = store.list('weather');
   var add = function(key, label, unit, digits, pts) { if (pts.length) out[key] = { key: key, label: label, unit: unit, digits: digits, pts: pts }; };
-  [['weight', 'weight', '体重', 'kg', 1], ['bp', 'bpHigh', '血圧 上', '', 0], ['bp', 'bpLow', '血圧 下', '', 0], ['bp', 'pulse', '脈拍', '', 0], ['temp', 'temp', '基礎体温', '℃', 2], ['cond', 'sleep', '睡眠', '時間', 1], ['cond', 'mood', '調子', '', 0], ['steps', 'steps', '歩数', '歩', 0]].forEach(function(s) {
+  [['weight', 'weight', '体重', 'kg', 1], ['bp', 'bpHigh', '血圧 上', '', 0], ['bp', 'bpLow', '血圧 下', '', 0], ['bp', 'pulse', '脈拍', '', 0], ['temp', 'temp', '基礎体温', '℃', 2], ['cond', 'sleep', '睡眠', '時間', 1], ['cond', 'mood', '調子', '', 0]].forEach(function(s) {
     graphWhos(s[0]).forEach(function(w) { add(s[1] + ':' + w, s[2] + '（' + whoName(w) + '）', s[3], s[4], bodyPoints(rows, s[1], w, from, to)); });
   });
   var wp = function(f) { return wx.filter(function(r) { var k = String(r.date).slice(0, 10); return k >= from && k <= to && r[f] !== null && r[f] !== ''; }).map(function(r) { return { k: String(r.date).slice(0, 10), v: Number(r[f]) }; }).sort(function(a, b) { return a.k < b.k ? -1 : 1; }); };
@@ -2459,7 +2441,6 @@ function bodyGraph() {
   });
   if (S['sleep:1'] || S['sleep:2']) charts.push(['sleep', '睡眠', function() { return chartBlock('睡眠', ['1', '2'].filter(function(w) { return S['sleep:' + w]; }).map(function(w) { return { pts: S['sleep:' + w].pts, cls: cls(w), label: nm(w) }; }), { from: from, to: to, unit: '時間' }); }]);
   if (S['mood:1'] || S['mood:2']) charts.push(['mood', '調子', function() { return chartBlock('調子', ['1', '2'].filter(function(w) { return S['mood:' + w]; }).map(function(w) { return { pts: S['mood:' + w].pts, cls: cls(w), label: nm(w) }; }), { from: from, to: to, digits: 0, lo: 0.5, hi: 5.5, note: '1（よくない）〜 5（とてもよい）' }); }]);
-  if (S['steps:1'] || S['steps:2']) charts.push(['steps', '歩数', function() { return chartBlock('歩数', ['1', '2'].filter(function(w) { return S['steps:' + w]; }).map(function(w) { return { pts: S['steps:' + w].pts, cls: cls(w), label: nm(w) }; }), { from: from, to: to, digits: 0, unit: '歩' }); }]);
   if (S.tmax || S.tmin) charts.push(['wx', '気温と天気', function() {
     var l = [];
     if (S.tmax) l.push({ pts: S.tmax.pts, cls: 'wx2', label: '最高' });
