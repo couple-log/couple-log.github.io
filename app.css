@@ -348,3 +348,14 @@ article.post.flash { background: var(--tint); transition: background .6s; }
 .pact.pedit .ic { width: 18px; height: 18px; } .pact.pedit { color: var(--ink2); } .pact.pedit.on { color: #fff; background: var(--ink2); border-radius: 8px; }
 .row.acts { align-items: center; padding: 6px 0 2px; } .row.acts .aclose { margin-left: auto; width: 34px; height: 34px; color: var(--muted); }
 .ragain { margin: 4px 0 2px 34px; }
+/* 分類と評価の設定 */
+.clist { border-top: 1px solid var(--line); margin: 10px 0 12px; } .crow { display: flex; align-items: center; gap: 2px; border-bottom: 1px solid var(--line); } .crow.hid .cmain { opacity: .55; }
+.cmain { display: flex; align-items: center; gap: 12px; padding: 10px 2px; text-align: left; min-width: 0; } .cmain b { font-size: 15px; }
+.cmark { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 13px; font-weight: 700; color: #fff; background: var(--pin-0); }
+.cmark.pin-0 { background: var(--pin-0); } .cmark.pin-1 { background: var(--pin-1); } .cmark.pin-2 { background: var(--pin-2); } .cmark.pin-3 { background: var(--pin-3); } .cmark.pin-4 { background: var(--pin-4); } .cmark.pin-5 { background: var(--pin-5); } .cmark.pin-6 { background: var(--pin-6); } .cmark.pin-7 { background: var(--pin-7); }
+.cpick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; } .cdotpick { position: relative; } .cdotpick input { position: absolute; opacity: 0; width: 1px; height: 1px; } .cdotpick i { display: block; width: 26px; height: 26px; border-radius: 50%; border: 2px solid transparent; outline: 2px solid transparent; }
+.cdotpick i.pin-0 { background: var(--pin-0); } .cdotpick i.pin-1 { background: var(--pin-1); } .cdotpick i.pin-2 { background: var(--pin-2); } .cdotpick i.pin-3 { background: var(--pin-3); } .cdotpick i.pin-4 { background: var(--pin-4); } .cdotpick i.pin-5 { background: var(--pin-5); } .cdotpick i.pin-6 { background: var(--pin-6); } .cdotpick i.pin-7 { background: var(--pin-7); }
+.cdotpick input:checked + i { border-color: var(--card); outline-color: var(--ink2); } .cdotpick input:focus-visible + i { outline-color: var(--accent); }
+.cscore { display: grid; grid-template-columns: 22px minmax(0, .8fr) minmax(0, 1.4fr); gap: 6px; align-items: center; margin-bottom: 6px; } .cnum { color: var(--muted); font-weight: 700; text-align: center; }
+.cedit .chk { display: flex; align-items: center; gap: 8px; margin: 8px 0; } .cedit .chk input { width: 18px; height: 18px; accent-color: var(--ink2); }
+.cwarn { color: var(--red); } .chint { align-self: end; padding-bottom: 10px; }

@@ -632,15 +632,38 @@ function combineSc(list) {
   var avg = function(a) { a = a.filter(function(x) { return x !== null; }); return a.length ? Math.round(a.reduce(function(t, x) { return t + x; }, 0) / a.length * 10) / 10 : null; };
   return { r: avg(l.map(function(x) { return x.r; })), s: [0, 1, 2, 3, 4].map(function(i) { return avg(l.map(function(x) { return x.s[i]; })); }) };
 }
-// 設定シートの categories で中分類などを足せる
-function cats() {
-  var ex = store.st.server.settings.categories;
-  if (!ex || typeof ex !== 'object') return CATS;
-  var out = {};
-  Object.keys(CATS).concat(Object.keys(ex)).forEach(function(k) { var a = CATS[k] || { sub: [], scores: [], prices: [] }, b = ex[k] || {}; out[k] = { sub: a.sub.concat((b.sub || []).filter(function(s) { return a.sub.indexOf(s) < 0; })), scores: b.scores || a.scores, prices: b.prices || a.prices, own: !!b.scores }; });
-  return out;
+// ---- 分類の定義 ----
+// 設定シートの categories に、ふたりで共有する分類の一覧を置ける（設定の画面「分類と評価」で編集）
+//  新しい形: { v: 2, list: [{ name, sub, prices, priceLabel, scores, hints, mark, color, hidden, recipe }] }（並び順もこの順）
+//  前の形: { 分類名: { sub, scores, prices } }（中分類を足す・評価や価格帯を差し替える）。読むときに新しい形にそろえる
+var CAT_MARK = { 'グルメ': ['食', 1], 'スイーツ': ['甘', 2], 'お酒': ['酒', 3], '旅行': ['旅', 4], 'レシピ': ['膳', 5], 'エンタメ': ['遊', 6], '日記・日常': ['日', 7] };
+function catDef(name, a) {
+  a = a || {};
+  var mk = CAT_MARK[name] || [String(name || '記').slice(0, 1), 0];
+  return { name: name, sub: (a.sub || []).slice(), prices: (a.prices || []).slice(), priceLabel: a.priceLabel || (name === 'レシピ' ? '所要時間' : '価格帯'), scores: (a.scores || []).slice(0, 5), hints: (a.hints || []).slice(0, 5),
+    mark: a.mark || mk[0], color: a.color === undefined || a.color === null || a.color === '' ? mk[1] : Number(a.color) % 8, hidden: !!a.hidden, recipe: a.recipe === undefined ? name === 'レシピ' : !!a.recipe };
 }
-function catOf(c) { return cats()[c] || { sub: [], scores: [], prices: [] }; }
+function defaultCatList() { return Object.keys(CATS).map(function(k) { return catDef(k, Object.assign({}, CATS[k], { hints: SCORE_HINTS[k] || [] })); }); }
+// 全部の分類（隠したものも含む・並び順）
+function catList(ex) {
+  if (ex && ex.v === 2 && Array.isArray(ex.list)) return ex.list.filter(function(c) { return c && c.name; }).map(function(c) { return catDef(String(c.name), c); });
+  var list = defaultCatList();
+  if (!ex || typeof ex !== 'object') return list;
+  Object.keys(ex).forEach(function(k) {
+    var b = ex[k] || {}, c = list.filter(function(x) { return x.name === k; })[0];
+    if (!c) { c = catDef(k, {}); list.push(c); }
+    c.sub = c.sub.concat((b.sub || []).filter(function(s) { return c.sub.indexOf(s) < 0; }));
+    if (b.scores) { c.scores = b.scores.slice(0, 5); c.hints = []; }
+    if (b.prices) c.prices = b.prices.slice();
+  });
+  return list;
+}
+function allCats() { return catList(store.st.server.settings.categories); }
+// 選べる分類（隠したものを除く）。{ 名前: 定義 } の形で、並び順どおり
+function cats() { var out = {}; allCats().forEach(function(c) { if (!c.hidden) out[c.name] = c; }); return out; }
+function catOf(c) { return allCats().filter(function(x) { return x.name === c; })[0] || catDef(c || '', {}); }
+// 地図や一覧の印: [文字, 色の番号 0〜7]
+function catMark(c) { var d = c ? catOf(c) : null; return d && c ? [d.mark, d.color] : ['記', 7]; }
 
 var GOAL_CATS = ['暮らし・習慣', '旅行・お出かけ', 'グルメ・料理', '健康・運動', '家計・貯蓄', 'その他'];
 var HOL_STATUS = ['白紙・募集中', '計画中', '手配済', '完了'];
@@ -1656,7 +1679,7 @@ ACT.longToggle = function(el) {
   el.textContent = on ? '閉じる' : '続きを読む';
   if (on) watchPhotos(box); else box.closest('article').scrollIntoView({ block: 'nearest' });
 };
-function catLine(x) { var mk = MAP_MARK[x.category]; return '<span class="cats">' + (mk ? '<i class="cdot pin-' + mk[1] + '"></i>' : '') + '<b>' + esc(x.category || '未分類') + '</b>' + (x.subCategory ? '<span>' + esc(x.subCategory) + '</span>' : '') + '</span>'; }
+function catLine(x) { var mk = x.category ? catMark(x.category) : null; return '<span class="cats">' + (mk ? '<i class="cdot pin-' + mk[1] + '"></i>' : '') + '<b>' + esc(x.category || '未分類') + '</b>' + (x.subCategory ? '<span>' + esc(x.subCategory) + '</span>' : '') + '</span>'; }
 function scoreLine(x) {
   var l = catOf(x.category).scores, v = scoresOf(x);
   return l.length && v.some(function(s) { return s > 0; }) ? '<div class="scoreline">' + l.map(function(t, i) { return '<span>' + esc(t) + '<b>' + (v[i] || '—') + '</b></span>'; }).join('') + '</div>' : '';
@@ -1675,7 +1698,7 @@ function blogCard(x, ix) {
     '<div class="row between foot"><span class="muted ell">' + esc(x.address) + '</span><span class="muted">' + esc(x.author) + '</span></div></article>';
 }
 function dataCard(x, ix) {
-  var p = photosOf(x), m = MAP_MARK[x.category] || ['記', 7], id = esc(x.id), chart = radar(catOf(x.category).scores, scoresOf(x), 150);
+  var p = photosOf(x), m = catMark(x.category), id = esc(x.id), chart = radar(catOf(x.category).scores, scoresOf(x), 150);
   return '<article class="entry dcard" data-id="' + id + '"><div class="dmain"><div class="dtop"><button type="button" class="dthumb" data-act="logOpen" data-id="' + id + '" aria-label="' + esc(x.title) + '">' + (p.length ? photoTag(p[0], 'thumb') : '<span class="pin pin-' + m[1] + '">' + m[0] + '</span>') + '</button>' +
     '<div class="dbody">' + catLine(x) + '<h2 class="ttl tap ell" data-act="logOpen" data-id="' + id + '">' + esc(x.title || '無題') + '</h2></div></div>' +
     ratingBlock(x.rating) + '<div class="muted ell">' + esc([dateLabel(x.timestamp), x.author, x.price].filter(Boolean).join('・')) + '</div><div class="row wrap">' + visitBadge(x, ix) + (x._pending ? '<span class="pill">未送信</span>' : '') + taglist('log', x) + '</div></div>' + (chart || '') + '</article>';
@@ -1710,7 +1733,7 @@ function openLog(id) {
     (heroIdx.length ? '<div class="blog-photos hero ' + (heroIdx.length === 1 ? 'one' : '') + '">' + heroIdx.map(function(i) { return '<div data-act="lightbox" data-i="' + i + '">' + photoTag(p[i], 'thumb') + '</div>'; }).join('') + '</div>' : '') +
     '<div class="row between">' + catLine(x) + '<span class="row">' + visitBadge(x, visitIndex()) + (x._pending ? '<span class="pill">未送信</span>' : '') + '</span></div><h2 class="ttl big">' + esc(x.title || '無題') + '</h2><p class="muted">' + esc(dateLabel(x.timestamp)) + ' ' + esc(dateKey(x.timestamp).slice(11)) + '・' + esc(x.author) + '</p>' +
     '<div class="card dscore"><div>' + ratingBlock(x.rating, 'big') + (sc[0] || sc[1] ? '<div class="who2">' + [1, 2].map(function(n) { var s = sc[n - 1]; return s ? '<span><i class="sw p' + n + '"></i>' + esc(nm[n - 1] || '') + ' <b>' + (s.r ? s.r.toFixed(1) : '—') + '</b></span>' : ''; }).join('') + (two ? '' : '<span class="muted">' + esc(nm[sc[0] ? 1 : 0] || '') + 'はまだ</span>') + '</div>' : '') + '</div>' + chart + '</div>' +
-    '<dl class="facts">' + item('大分類', esc(x.category)) + item('中分類', esc(x.subCategory)) + item('タグ', tags.length ? '<span class="taglist">' + tagButtons(tags) + '</span>' : '') + (catOf(x.category).prices.length || x.price ? item(x.category === 'レシピ' ? '所要時間' : '価格帯', esc(x.price)) : '') + item('場所', place) + '</dl>' +
+    '<dl class="facts">' + item('大分類', esc(x.category)) + item('中分類', esc(x.subCategory)) + item('タグ', tags.length ? '<span class="taglist">' + tagButtons(tags) + '</span>' : '') + (catOf(x.category).prices.length || x.price ? item(catOf(x.category).priceLabel, esc(x.price)) : '') + item('場所', place) + '</dl>' +
     (x.memo ? '<div class="text full">' + richText(x.memo, p) + '</div>' : '') +
     '<div class="dtrash"><button type="button" class="sadd danger" data-act="logTrash">この記録をゴミ箱へ移す</button></div><div class="form-foot stick"><button type="button" class="btn" data-act="closeSheet">閉じる</button><button type="button" class="btn primary" data-act="logEdit">編集</button></div></div>');
 }
@@ -1793,7 +1816,7 @@ function partnerLine() {
   if (!me || !p) return '';
   return '<p class="muted pscore"><span class="sw p' + (3 - me.n) + '"></span>' + esc(names()[2 - me.n]) + 'の評価 <b>' + (p.r ? p.r.toFixed(1) : '—') + '</b>' + (p.s.some(function(v) { return v; }) ? '（' + catOf(LF.v.category).scores.map(function(t, i) { return esc(t) + ' ' + (p.s[i] || '—'); }).join('・') + '）' : '') + '</p>';
 }
-function scoreHint(cat, i) { var c = catOf(cat); return c.own ? '' : (SCORE_HINTS[cat] || [])[i] || ''; }
+function scoreHint(cat, i) { return catOf(cat).hints[i] || ''; }
 // 総合評価の欄。項目を 1 つでも付けたら平均（自動）、なければ自分で選ぶ
 function rateSection() {
   var v = LF.v, avg = catOf(v.category).scores.length ? scoreAvg(v) : null;
@@ -1826,11 +1849,11 @@ function drawLogForm() {
   var v = LF.v, c = catOf(v.category), ph = formPhotos(), sec = function(t, body, note) { return '<section class="fs"><h3>' + t + (note ? '<small>' + note + '</small>' : '') + '</h3>' + body + '</section>'; };
   $('logForm').innerHTML =
     sec('タイトル', '<input name="title" value="' + esc(v.title) + '" data-input="lf" data-change="lfTitle" required autocomplete="off" placeholder="店名・場所・作品名・出来事" aria-label="タイトル">') +
-    sec('分類', '<div class="chips wrap">' + Object.keys(cats()).concat(v.category && !cats()[v.category] ? [v.category] : []).map(function(k) { return '<button type="button" class="chip ' + (k === v.category ? 'on' : '') + '" data-act="lfCat" data-v="' + esc(k) + '">' + esc(k) + '</button>'; }).join('') + '</div><div class="two"><select name="subCategory" data-change="lf" aria-label="中分類">' + options([['', '中分類']].concat(c.sub), v.subCategory) + '</select>' + (c.prices.length ? '<select name="price" data-change="lf" aria-label="価格帯・時間">' + options([['', v.category === 'レシピ' ? '所要時間' : '価格帯']].concat(c.prices), v.price) + '</select>' : '') + '</div>') +
+    sec('分類', '<div class="chips wrap">' + Object.keys(cats()).concat(v.category && !cats()[v.category] ? [v.category] : []).map(function(k) { return '<button type="button" class="chip ' + (k === v.category ? 'on' : '') + '" data-act="lfCat" data-v="' + esc(k) + '">' + esc(k) + '</button>'; }).join('') + '</div><div class="two"><select name="subCategory" data-change="lf" aria-label="中分類">' + options([['', '中分類']].concat(c.sub), v.subCategory) + '</select>' + (c.prices.length ? '<select name="price" data-change="lf" aria-label="価格帯・時間">' + options([['', c.priceLabel]].concat(c.prices), v.price) + '</select>' : '') + '</div>') +
     (c.scores.length ? sec('項目別の評価', '<div class="scores">' + c.scores.map(function(t, i) { var h = scoreHint(v.category, i); return '<div><span>' + esc(t) + (h ? '<small class="muted blk">5: ' + esc(h) + '</small>' : '') + '</span>' + scoreDots('s' + (i + 1)) + '</div>'; }).join('') + '</div>', '5 に近いほど良い') : '') +
     '<section class="fs" id="lfRating">' + rateSection() + '</section>' +
     sec('写真', '<div class="fphotos">' + ph.map(function(f, i) { return '<div>' + photoTag(f.p, 'thumb') + (f.kind === 'drafts' ? '<button type="button" class="e" data-act="phEdit" data-id="' + esc(f.key) + '" aria-label="写真' + (i + 1) + 'を編集">' + icon('edit') + '</button>' : '') + '<button type="button" class="n" data-act="lfMark" data-n="' + (i + 1) + '" aria-label="写真' + (i + 1) + 'を本文に入れる">本文へ ' + (i + 1) + '</button><button type="button" class="x" data-act="lfDel" data-kind="' + f.kind + '" data-key="' + esc(f.key) + '" aria-label="写真を外す">' + icon('close') + '</button></div>'; }).join('') + '<label>' + icon('camera') + '<input type="file" accept="image/*" multiple data-change="lfFile" aria-label="写真を選ぶ"></label></div>' + (ph.length ? '<p class="muted hint">「本文へ」を押すと、感想・メモのカーソルの位置に写真が入ります（写真→文章→写真の順に並べられます）。鉛筆を押すと、回転・切り抜き・明るさなどを直せます</p>' : '') + '<div id="lfGps">' + gpsHint() + '</div>', '位置情報は取り除いて保存') +
-    sec('感想・メモ', '<textarea name="memo" rows="5" data-input="lf" aria-label="感想・メモ">' + esc(v.memo) + '</textarea>' + (v.category === 'レシピ' ? '<button type="button" class="btn small" data-act="lfRecipe">レシピのひな形</button>' : '')) +
+    sec('感想・メモ', '<textarea name="memo" rows="5" data-input="lf" aria-label="感想・メモ">' + esc(v.memo) + '</textarea>' + (c.recipe ? '<button type="button" class="btn small" data-act="lfRecipe">レシピのひな形</button>' : '')) +
     sec('タグ', tagBox({ list: LF.tags, skip: [WANT_TAG, v.category], weight: function(type, x) { return type === 'log' ? (x.category === v.category ? 5 : 1) : 0.3; }, on: function() { LF.tags = TP.list; saveDraft(); } }), '押すだけで付きます') +
     '<section class="fs"><button type="button" class="moreh" data-act="lfMore" aria-expanded="' + !!LF.more + '"><h3>日時・場所・投稿者</h3><span class="muted ell" id="lfSum">' + esc(lfSummary()) + '</span>' + icon(LF.more ? 'up' : 'down') + '</button>' + (LF.more ? '<div class="two"><input type="datetime-local" name="timestamp" value="' + esc(normDate(v.timestamp).replace(' ', 'T').slice(0, 16)) + '" data-input="lf" aria-label="日時"><select name="author" data-change="lf" aria-label="投稿者">' + options(names(), v.author) + '</select></div><div class="row"><input name="address" value="' + esc(v.address) + '" data-input="lf" placeholder="住所・場所（空ならタイトルで調べます）" aria-label="場所"><button type="button" class="btn small" data-act="lfGeo">調べる</button></div>' : '') + '</section>' +
     '<div class="form-foot stick">' + (LF.isNew ? '<button type="button" class="btn danger" data-act="lfDiscard">消す</button>' : '') + '<button type="submit" class="btn primary">' + (LF.isNew ? '記録する' : '保存') + '</button></div>';
@@ -3031,7 +3054,7 @@ var MAP_BASES = {
   std: ['標準', 'https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png', 18], pale: ['淡色', 'https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', 18],
   photo: ['写真', 'https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg', 18], osm: ['OSM', 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', 19]
 };
-var MAP_MARK = { 'グルメ': ['食', 1], 'スイーツ': ['甘', 2], 'お酒': ['酒', 3], '旅行': ['旅', 4], 'レシピ': ['膳', 5], 'エンタメ': ['遊', 6], '日記・日常': ['日', 7] };
+// 分類の印は Data_Master の catMark（設定で変えられる）
 var MP = null;
 
 function mapPrefs() { var o = Object.assign({ base: 'pale', off: {}, rate: 0, names: true, log: true, stamp: false, road: false }, prefs().map || {}); if (!FEATURES.out) { o.log = true; o.stamp = o.road = false; } return o; }
@@ -3079,7 +3102,7 @@ function mapSpots() {
   var o = MP.o, out = [];
   if (o.log) sortedLogs().forEach(function(x) {
     if (!x.lat || !x.lng || o.off[x.category] || (o.rate && !(x.rating >= o.rate))) return;
-    var m = MAP_MARK[x.category] || ['記', 7];
+    var m = catMark(x.category);
     out.push({ key: 'log:' + x.id, kind: 'log', id: x.id, at: [x.lat, x.lng], name: x.title, mark: m[0], color: 'pin-' + m[1], rating: x.rating || 0, sub: [dateKey(x.timestamp).slice(0, 10), x.category, x.address].filter(Boolean).join('・') });
   });
   if (o.stamp) { var st = stampStates(); STAMP_SPOTS.forEach(function(s) { out.push({ key: 'stamp:' + s.id, kind: 'stamp', id: s.id, at: [s.lat, s.lng], name: s.name, mark: '印', color: st[s.id] ? 'pin-1' : 'pin-0', rating: 0, sub: STAMP_CATS[s.cat].name + '・' + s.pref + (st[s.id] ? '・訪問済み' : '') }); }); }
@@ -3487,6 +3510,117 @@ function reviewImage(d, o) {
 }
 
 // ============================================================
+// Mod_Cats : 分類と評価の設定（ふたりで共有。設定シートの categories に { v: 2, list } で保存）
+// 評価は記録の 1〜5 番目の欄に位置で入るので、項目は並べ替えず、空欄は最後だけにする
+// 分類の名前を変えたら、過去の記録の分類も新しい名前に直す（行は消さない・隠すだけ）
+// ============================================================
+var CE = null;
+
+function saveCatList(list) {
+  var value = { v: 2, list: list.map(function(c) { return { name: c.name, sub: c.sub, prices: c.prices, priceLabel: c.priceLabel, scores: c.scores, hints: c.hints, mark: c.mark, color: c.color, hidden: c.hidden, recipe: c.recipe }; }) };
+  store.st.server.settings.categories = value;
+  store.raw('saveSettings', { key: 'categories', value: value });
+  renderSoon();
+}
+// 1 行に 1 つ（重複と空行を除く）
+function catLines(s) { var out = []; String(s || '').split(/\r?\n/).forEach(function(t) { t = t.trim().slice(0, 30); if (t && out.indexOf(t) < 0) out.push(t); }); return out.slice(0, 60); }
+// 入力を確かめて定義にする。エラーなら { error }
+function catFromForm(v, list, oldName) {
+  var name = String(v.name || '').trim().replace(/,/g, '、');
+  if (!name) return { error: '分類の名前を入れてください' };
+  if (name.length > 16) return { error: '分類の名前は 16 文字までにしてください' };
+  if (list.some(function(c) { return c.name === name && c.name !== oldName; })) return { error: '同じ名前の分類があります' };
+  var scores = [], hints = [], gap = false;
+  for (var i = 0; i < 5; i++) {
+    var s = String(v['s' + i] || '').trim().slice(0, 16), h = String(v['h' + i] || '').trim().slice(0, 60);
+    if (!s) { if (h) return { error: (i + 1) + ' 番目の評価項目の名前を入れてください' }; gap = true; continue; }
+    if (gap) return { error: '評価項目の空欄は最後にまとめてください（記録の欄が位置で決まるため）' };
+    scores.push(s); hints.push(h);
+  }
+  return { def: catDef(name, { sub: catLines(v.sub), prices: catLines(v.prices), priceLabel: String(v.priceLabel || '').trim().slice(0, 10) || '価格帯', scores: scores, hints: hints, mark: String(v.mark || '').trim().slice(0, 2) || name.slice(0, 1), color: Number(v.color) || 0, hidden: v.hidden === 'on', recipe: v.recipe === 'on' }) };
+}
+// 評価項目の名前を変えた・外した欄のうち、過去の記録に値が入っているもの（[欄の番号, 前の名前, 件数]）
+function scoreChanges(before, after, logs) {
+  var out = [];
+  before.forEach(function(t, i) {
+    if (after[i] === t) return;
+    var n = logs.filter(function(l) { return Number(l['s' + (i + 1)]) > 0 || (parseSc(l.sc1) || { s: [] }).s[i] || (parseSc(l.sc2) || { s: [] }).s[i]; }).length;
+    if (n) out.push([i + 1, t, n]);
+  });
+  return out;
+}
+function catLogs(name) { return store.list('log').filter(function(l) { return l.category === name; }); }
+
+ACT.catSettings = function() {
+  var list = allCats(), count = {};
+  store.list('log').forEach(function(l) { count[l.category] = (count[l.category] || 0) + 1; });
+  var body = '<p class="muted">ふたりで共有します。分類を選ぶと、中分類・価格の選択肢・評価の項目を変えられます。使わない分類は隠せます（記録は消えません）。</p>' +
+    '<div class="clist">' + list.map(function(c, i) {
+      return '<div class="crow' + (c.hidden ? ' hid' : '') + '"><button type="button" class="grow cmain" data-act="catEdit" data-i="' + i + '"><i class="cmark pin-' + c.color + '">' + esc(c.mark) + '</i><span class="grow"><b>' + esc(c.name) + '</b><span class="muted blk ell">' + (c.hidden ? '隠しています・' : '') + '記録 ' + (count[c.name] || 0) + ' 件・評価 ' + (c.scores.length ? c.scores.map(esc).join('／') : 'なし') + '</span></span></button>' +
+        '<button type="button" class="icon-btn" data-act="catMove" data-i="' + i + '" data-v="-1" aria-label="上へ"' + (i ? '' : ' disabled') + '>' + icon('up') + '</button><button type="button" class="icon-btn" data-act="catMove" data-i="' + i + '" data-v="1" aria-label="下へ"' + (i < list.length - 1 ? '' : ' disabled') + '>' + icon('down') + '</button></div>';
+    }).join('') + '</div><button type="button" class="btn more" data-act="catEdit" data-i="-1">' + icon('plus') + '分類を追加</button>';
+  if (APP.sheets.length && topSheet().querySelector('.clist')) { topSheet().querySelector('.sheet-body').innerHTML = body; return; }
+  openSheet('分類と評価', body);
+};
+ACT.catMove = function(el) {
+  var list = allCats(), i = Number(el.dataset.i), j = i + Number(el.dataset.v);
+  if (j < 0 || j >= list.length) return;
+  var t = list[i]; list[i] = list[j]; list[j] = t;
+  saveCatList(list); ACT.catSettings();
+};
+ACT.catEdit = function(el) {
+  var list = allCats(), i = Number(el.dataset.i), c = i >= 0 ? list[i] : catDef('', { color: 0, mark: '' }), isNew = i < 0;
+  CE = { i: i, old: c.name, scores: c.scores.slice(), sure: false };
+  var n = isNew ? 0 : catLogs(c.name).length;
+  var rows = [0, 1, 2, 3, 4].map(function(k) { return '<div class="cscore"><span class="cnum">' + (k + 1) + '</span><input name="s' + k + '" value="' + esc(c.scores[k] || '') + '" placeholder="' + (k === 0 ? '例: 味' : '（使わないなら空欄）') + '" aria-label="評価項目 ' + (k + 1) + '" maxlength="16"><input name="h' + k + '" value="' + esc(c.hints[k] || '') + '" placeholder="5 の目安（例: とてもおいしい）" aria-label="評価項目 ' + (k + 1) + ' の 5 の目安" maxlength="60"></div>'; }).join('');
+  openSheet(isNew ? '分類を追加' : '分類を編集', '<form class="form cedit" data-submit="catSave" id="catForm">' +
+    '<label><span>分類の名前</span><input name="name" value="' + esc(c.name) + '" required maxlength="16" placeholder="例: カフェ巡り"></label>' +
+    (n ? '<p class="muted">この分類の記録が ' + n + ' 件あります。名前を変えると、その記録の分類も新しい名前に直します。</p>' : '') +
+    '<div class="two"><label><span>地図と一覧の印（1〜2 文字）</span><input name="mark" value="' + esc(c.mark) + '" maxlength="2" placeholder="例: 珈"></label><div><span class="lbl">印の色</span><div class="cpick">' + [0, 1, 2, 3, 4, 5, 6, 7].map(function(k) { return '<label class="cdotpick"><input type="radio" name="color" value="' + k + '"' + (k === c.color ? ' checked' : '') + '><i class="pin-' + k + '"></i></label>'; }).join('') + '</div></div></div>' +
+    '<label><span>中分類（1 行に 1 つ）</span><textarea name="sub" rows="4" placeholder="例:\n喫茶店\nスタンド">' + esc(c.sub.join('\n')) + '</textarea></label>' +
+    '<div class="two"><label><span>価格の欄の名前</span><input name="priceLabel" value="' + esc(c.priceLabel) + '" maxlength="10" placeholder="価格帯"></label><span class="muted chint">「所要時間」「入場料」などにも変えられます</span></div>' +
+    '<label><span>その選択肢（1 行に 1 つ。空なら欄を出さない）</span><textarea name="prices" rows="3" placeholder="例:\n〜1,000円\n1,000〜2,000円">' + esc(c.prices.join('\n')) + '</textarea></label>' +
+    '<div class="lbl">評価の項目（最大 5 つ）</div><p class="muted">どの項目も「5 に近いほど良い」形にしてください。「また行きたい」のような結果や、「甘さ」のような好みの強さは避けると、総合評価（項目の平均）が正しくなります。</p>' +
+    (n ? '<p class="muted">記録の値は 1〜5 番目の欄に入っています。項目の名前を変えると、過去の値はその新しい名前で表示されます。</p>' : '') + rows +
+    '<label class="chk"><input type="checkbox" name="recipe"' + (c.recipe ? ' checked' : '') + '>感想の欄に「レシピのひな形」のボタンを出す</label>' +
+    (isNew ? '' : '<label class="chk"><input type="checkbox" name="hidden"' + (c.hidden ? ' checked' : '') + '>この分類を隠す（記録は残り、選ぶ一覧から外れます）</label>') +
+    '<p class="muted cwarn" id="catWarn" hidden></p>' +
+    '<div class="form-foot stick">' + (!isNew && !n ? '<button type="button" class="btn danger" data-act="catDel">消す</button>' : '') + '<button type="button" class="btn" data-act="closeSheet">やめる</button><button type="submit" class="btn primary">保存</button></div></form>', { form: 'catForm', save: '保存' });
+};
+SUBMIT.catSave = function(f) {
+  var list = allCats(), v = formValues(f);
+  v.hidden = f.elements.hidden && f.elements.hidden.checked ? 'on' : ''; v.recipe = f.elements.recipe.checked ? 'on' : '';
+  var r = catFromForm(v, list, CE.old), warn = $('catWarn');
+  if (r.error) { warn.textContent = r.error; warn.hidden = false; return; }
+  var logs = CE.i >= 0 ? catLogs(CE.old) : [], ch = scoreChanges(CE.scores, r.def.scores, logs);
+  // 値が入っている欄の項目を変えるときは、もう一度押してもらう
+  if (ch.length && !CE.sure) {
+    CE.sure = true;
+    warn.textContent = ch.map(function(x) { return x[0] + ' 番目「' + x[1] + '」→「' + (r.def.scores[x[0] - 1] || 'なし') + '」（値のある記録 ' + x[2] + ' 件）'; }).join('、') + '。過去の値は新しい項目として表示されます。よければもう一度「保存」を押してください。';
+    warn.hidden = false; return;
+  }
+  if (CE.i >= 0) list[CE.i] = r.def; else list.push(r.def);
+  saveCatList(list);
+  var renamed = CE.i >= 0 && CE.old && CE.old !== r.def.name ? renameCategory(CE.old, r.def.name) : 0;
+  closeSheet(); ACT.catSettings();
+  toast(renamed ? '保存しました。記録 ' + renamed + ' 件の分類を「' + r.def.name + '」に直しました' : '保存しました');
+};
+// 分類の名前を変えたとき: 記録・気になる（前の版）の分類を直す。選んでいた絞り込みや前回の分類も
+function renameCategory(from, to) {
+  var n = 0;
+  store.list('log').forEach(function(l) { if (l.category === from) { store.patch('log', l.id, { category: to }); n++; } });
+  store.list('wish').forEach(function(w) { if (w.category === from) store.patch('wish', w.id, { category: to }); });
+  if (prefs().lastCat === from) setPref('lastCat', to);
+  if (LV.cat === from) LV.cat = to;
+  return n;
+}
+ACT.catDel = function(el) {
+  if (!el.dataset.sure) { el.dataset.sure = '1'; el.textContent = '本当に消す'; return; }
+  var list = allCats(); list.splice(CE.i, 1);
+  saveCatList(list); closeSheet(); ACT.catSettings(); toast('分類を消しました');
+};
+
+// ============================================================
 // Mod_Misc : 記録＋・横断検索・設定・接続・共有メニュー
 // ============================================================
 
@@ -3531,7 +3665,7 @@ ACT.settings = function() {
   openSheet('設定', '<div class="card"><div class="row between"><b>' + (lsGet(KEY_TOKEN) ? (authRejected ? 'トークンが一致しません' : '接続済み' + (myName() ? '（' + esc(myName()) + '）' : '')) : '未接続') + '</b><button type="button" class="btn small" data-act="connect">接続トークン</button></div><p class="muted">最終同期 ' + esc(st.server.syncedAt || '-') + '・未送信 ' + st.queue.length + ' 件・未送信の写真 ' + pend + ' 枚</p><button type="button" class="btn small" data-act="sync">今すぐ同期</button></div>' +
     (st.failed.length || failedPhotos.length ? '<div class="card"><b>送信できなかったもの</b><p class="muted">内容はこの端末に残っています。</p>' + st.failed.map(function(op) { return '<div class="item" style="flex-wrap:wrap"><div class="grow"><div class="ell">' + esc(opLabel(op)) + '</div><div class="muted">' + esc(op.error) + '</div><details><summary class="muted">内容</summary><div class="text">' + esc(Object.keys(op.set || {}).map(function(k) { return op.set[k] ? k + ': ' + op.set[k] : ''; }).filter(Boolean).join('\n')) + '</div></details></div><button type="button" class="btn small" data-act="failRetry" data-id="' + esc(op.qid) + '">再送</button><button type="button" class="btn small danger" data-act="failDrop" data-id="' + esc(op.qid) + '">破棄</button></div>'; }).join('') + failedPhotos.map(function(p) { return '<div class="item"><div class="thumb">' + photoTag({ id: p.id }, 'thumb') + '</div><div class="grow muted">写真：' + esc(p.error) + '</div><button type="button" class="btn small" data-act="phRetry" data-id="' + esc(p.id) + '">再送</button><button type="button" class="btn small danger" data-act="phDrop" data-id="' + esc(p.id) + '">破棄</button></div>'; }).join('') + '</div>' : '') +
     '<div class="card"><label><span class="lbl">起動したときの画面</span><select data-change="startTab">' + options([['log', 'ログ'], ['plan', 'プラン'], ['memo', 'メモ'], ['body', 'からだ']].concat(FEATURES.out ? [['out', 'おでかけ']] : []), FEATURES[prefs().start] === false ? 'log' : prefs().start || 'log') + '</select></label><label><span class="lbl">記録ボタンの位置</span><select data-change="fabSide">' + options([['right', '右下'], ['left', '左下（左手で押しやすい）']], prefs().fab === 'left' ? 'left' : 'right') + '</select></label></div>' +
-    '<button type="button" class="btn more" data-act="trashBox">ゴミ箱（' + tr + '）</button>' + (FEATURES.out ? '<button type="button" class="btn more" data-act="handover">旧アプリのデータを取り込む</button>' : '') + '<p class="muted">版 ' + esc(window.APP_VERSION || 'preview') + '</p>');
+    '<button type="button" class="btn more" data-act="catSettings">分類と評価の設定</button><button type="button" class="btn more" data-act="trashBox">ゴミ箱（' + tr + '）</button>' + (FEATURES.out ? '<button type="button" class="btn more" data-act="handover">旧アプリのデータを取り込む</button>' : '') + '<p class="muted">版 ' + esc(window.APP_VERSION || 'preview') + '</p>');
 };
 function reopenSettings() { closeSheet(); ACT.settings(); }
 INPUT.startTab = function(el) { setPref('start', el.value); };
