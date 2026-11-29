@@ -2220,9 +2220,9 @@ function postHtml(n, replies) {
     '<div class="pacts"><button type="button" class="pact" data-act="noteThread" data-key="' + k + '" aria-label="返信">' + icon('reply') + '<span>' + (replies.length || '') + '</span></button>' +
     '<button type="button" class="pact ppin' + (n.pinned ? ' on' : '') + '" data-act="notePin" data-key="' + k + '" aria-pressed="' + n.pinned + '" aria-label="' + (n.pinned ? 'ピンを外す' : 'ピン留め（上に固定）') + '">' + icon('pin') + '</button>' +
     '<button type="button" class="pact want ' + (n.mutual ? 'both' : mine ? 'mine' : other ? 'theirs' : '') + '" data-act="want" data-key="' + k + '" aria-pressed="' + !!mine + '" aria-label="気になる">' + icon('heart') + '<span>' + esc(who) + '</span></button>' +
-    (tags.length ? '<span class="ptags ell">' + tagButtons(tags) + '</span>' : '') + '<button type="button" class="pact" data-act="noteOpen" data-key="' + k + '" aria-label="ほかの操作" aria-expanded="' + !!open + '">' + icon('more') + '</button></div>' +
-    (open ? '<div class="row acts"><button type="button" class="btn small" data-act="noteEdit" data-key="' + k + '">編集</button><button type="button" class="btn small" data-act="noteLog" data-key="' + k + '">ログに書く</button><button type="button" class="btn small" data-act="noteDone" data-key="' + k + '">' + (n.done ? '戻す' : n.want ? '行った' : '済み') + '</button>' + (d ? '<span class="muted">期限 ' + esc(d.label) + '</span>' : '') + '</div>' : '') +
-    (thread ? '<div class="replies">' + replies.map(replyHtml).join('') + (thread ? '<form class="rbox" data-submit="reply" data-key="' + k + '"><textarea name="text" rows="1" placeholder="返信する" aria-label="返信" data-input="replyGrow"></textarea><button type="submit" class="btn small primary">返信</button></form>' : '') + '</div>' : '') +
+    (tags.length ? '<span class="ptags ell">' + tagButtons(tags) + '</span>' : '') + '<button type="button" class="pact pedit' + (open ? ' on' : '') + '" data-act="noteOpen" data-key="' + k + '" aria-label="編集・ほかの操作" aria-expanded="' + !!open + '">' + icon('edit') + '</button></div>' +
+    (open ? '<div class="row acts"><button type="button" class="btn small" data-act="noteEdit" data-key="' + k + '">編集</button><button type="button" class="btn small" data-act="noteLog" data-key="' + k + '">ログに書く</button><button type="button" class="btn small" data-act="noteDone" data-key="' + k + '">' + (n.done ? '戻す' : n.want ? '行った' : '済み') + '</button>' + (d ? '<span class="muted">期限 ' + esc(d.label) + '</span>' : '') + '<button type="button" class="icon-btn aclose" data-act="noteOpen" data-key="' + k + '" aria-label="閉じる">' + icon('close') + '</button></div>' : '') +
+    (thread ? '<div class="replies">' + replies.map(replyHtml).join('') + (thread === 'view' ? '<button type="button" class="sadd ragain" data-act="replyOpen" data-key="' + k + '">' + icon('reply') + '返信する</button>' : thread ? '<form class="rbox" data-submit="reply" data-key="' + k + '"><textarea name="text" rows="1" placeholder="返信する" aria-label="返信" data-input="replyGrow"></textarea><button type="submit" class="btn small primary">返信</button></form>' : '') + '</div>' : '') +
     '</div></article>';
 }
 function replyHtml(r) {
@@ -2231,7 +2231,7 @@ function replyHtml(r) {
 }
 ACT.noteThread = function(el) {
   var k = el.dataset.key, box;
-  MV.thread[k] = !MV.thread[k];
+  MV.thread[k] = MV.thread[k] ? false : 'box';
   RENDER.memoList();
   box = MV.thread[k] && [].filter.call(document.querySelectorAll('.rbox'), function(f) { return f.dataset.key === k; })[0];
   if (box) box.elements.text.focus();
@@ -2242,8 +2242,9 @@ SUBMIT.reply = function(f) {
   var n = noteByKey(f.dataset.key), t = f.elements.text.value.trim();
   if (!n || !t) return;
   store.add('memo', { content: t, parent: n.id, author: myName() || names()[0], createdAt: nowStamp() });
-  MV.thread[n.key] = true;
+  MV.thread[n.key] = 'view'; // 送ったら欄は閉じる
 };
+ACT.replyOpen = function(el) { var k = el.dataset.key; MV.thread[k] = 'box'; RENDER.memoList(); var box = [].filter.call(document.querySelectorAll('.rbox'), function(f) { return f.dataset.key === k; })[0]; if (box) box.elements.text.focus(); };
 ACT.replyDel = function(el) { trashItem('memo', el.dataset.id, '返信'); };
 ACT.noteOpen = function(el) { var k = el.dataset.key; MV.open[k] = !MV.open[k]; RENDER.memoList(); };
 // 自分の「気になる」だけを付け外しする。相手の分には触れない
@@ -2258,14 +2259,15 @@ ACT.noteSeg = function(el) { var k = el.dataset.v; MV.f[k] = !MV.f[k]; MV.shown 
 ACT.notePinF = function() { MV.pin = !MV.pin; RENDER.memo(); };
 ACT.noteBoth = function() { MV.both = !MV.both; RENDER.memo(); };
 ACT.notePin = function(el) { var n = noteByKey(el.dataset.key); store.patch(n.type, n.id, { pinned: n.pinned ? '' : 'true' }); toast(n.pinned ? 'ピンを外しました' : 'いちばん上に固定しました'); };
-ACT.noteDone = function(el) { var n = noteByKey(el.dataset.key), on = !n.done; setNoteDone(n, on); toast(on ? '済みにしました' : '戻しました', function() { setNoteDone(n, !on); }); };
+ACT.noteDone = function(el) { MV.open[el.dataset.key] = false; var n = noteByKey(el.dataset.key), on = !n.done; setNoteDone(n, on); toast(on ? '済みにしました' : '戻しました', function() { setNoteDone(n, !on); }); };
 // 「済み」になるのは、ログを保存できたとき（途中でやめても状態が変わらない）
 ACT.noteLog = function(el) {
+  MV.open[el.dataset.key] = false; RENDER.memoList();
   var n = noteByKey(el.dataset.key), c = n.type === 'wish' && cats()[n.x.category] ? n.x.category : Object.keys(cats()).filter(function(k) { return hasTag(n.tags, k); })[0] || prefs().lastCat || 'グルメ';
   var lines = String(n.text || '').split('\n'), first = (lines[0] || '').replace(/#\S+/g, '').trim();
   openLogForm({ preset: { title: first.slice(0, 60) || domainOf(n.url), category: c, subCategory: n.type === 'wish' ? n.x.subCategory || '' : '', memo: [lines.slice(first ? 1 : 0).join('\n').trim(), n.url].filter(Boolean).join('\n'), tagList: n.tags.filter(function(t) { return t !== WANT_TAG && t !== c; }) }, noteKey: n.want ? n.key : '' });
 };
-ACT.noteEdit = function(el) { noteForm(noteByKey(el.dataset.key)); };
+ACT.noteEdit = function(el) { MV.open[el.dataset.key] = false; RENDER.memoList(); noteForm(noteByKey(el.dataset.key)); };
 
 // 投稿の画面（つぶやきの形。題名はなし）。n: 編集する投稿 / null なら追加（preset: text, title, body, url, tags, due, want, photos）
 // タグは本文に #タグ と書く。# を押すと、使ったことのあるタグが下に並ぶ
@@ -3288,7 +3290,7 @@ ACT.noticeGo = function(el) {
   if (x.go.tab) { go(x.go.tab); return; }
   if (x.go.note) {
     MV.q = ''; MV.tag = ''; MV.f = { want: false, due: false, done: false }; MV.pin = false; MV.both = false; MV.shown = 400;
-    if (x.go.thread) MV.thread[x.go.note] = true;
+    if (x.go.thread) MV.thread[x.go.note] = 'view';
     go('memo');
     var id = x.go.note.split(':')[1], a = document.querySelector('article.post[data-id="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]');
     if (a) { a.scrollIntoView({ block: 'center' }); a.classList.add('flash'); setTimeout(function() { a.classList.remove('flash'); }, 1600); }

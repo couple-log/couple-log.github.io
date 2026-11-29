@@ -343,3 +343,9 @@ article.post.flash { background: var(--tint); transition: background .6s; }
 .rvlink { display: flex; gap: 16px; flex-wrap: wrap; margin: -2px 0 6px; }
 .rvnav { justify-content: center; gap: 18px; margin-top: 4px; } .rvopt { margin: 4px 0 12px; }
 .rvimg { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--card); min-height: 160px; display: grid; place-items: center; margin-bottom: 10px; } .rvimg img { display: block; width: 100%; height: auto; }
+/* メモの操作の行: タグはいつも右（編集マークの左）にそろえる */
+.pacts .ptags { flex: 0 1 auto; margin-left: auto; min-width: 0; } .pacts .pedit { margin-left: 0; flex: none; }
+.pacts > .pedit:nth-child(4) { margin-left: auto; } /* タグがないとき */
+.pact.pedit .ic { width: 18px; height: 18px; } .pact.pedit { color: var(--ink2); } .pact.pedit.on { color: #fff; background: var(--ink2); border-radius: 8px; }
+.row.acts { align-items: center; padding: 6px 0 2px; } .row.acts .aclose { margin-left: auto; width: 34px; height: 34px; color: var(--muted); }
+.ragain { margin: 4px 0 2px 34px; }
