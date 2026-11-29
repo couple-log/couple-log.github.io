@@ -963,6 +963,7 @@ function openSheet(title, body, opt) {
   el.innerHTML = '<div class="sheet" role="dialog" aria-modal="true" aria-label="' + esc(title) + '"><header><h2>' + esc(title) + '</h2>' + (opt.form ? '<button type="submit" class="headsave" form="' + opt.form + '">' + esc(opt.save || '保存') + '</button>' : '') + '<button type="button" class="icon-btn" data-act="closeSheet" aria-label="閉じる">' + icon('close') + '</button></header><div class="sheet-body">' + body + '</div></div>';
   el.addEventListener('mousedown', function(e) { if (e.target === el) closeSheet(); });
   el._onClose = opt.onClose;
+  if (opt.tabs) { var sh = el.querySelector('.sheet'); sh.classList.add('hastabs'); sh.dataset.add = opt.tabs; sh.insertAdjacentHTML('beforeend', addTabs(opt.tabs)); }
   document.body.appendChild(el);
   APP.sheets.push(el);
   document.body.classList.add('locked');
@@ -1004,7 +1005,7 @@ function openForm(cfg) {
       : '<input type="' + (f.type || 'text') + '"' + at + ' value="' + esc(val) + '" placeholder="' + esc(f.ph || '') + '">';
     return '<label class="' + (f.half ? 'half' : '') + '"><span>' + esc(f.label) + '</span>' + input + '</label>';
   }).join('') + (cfg.extra || '') + '<div class="form-foot stick">' + (cfg.onDelete ? '<button type="button" class="btn danger" data-act="formDelete">ゴミ箱へ</button>' : '') + '<button class="btn primary" type="submit">' + esc(cfg.saveLabel || '保存') + '</button></div></form>';
-  var el = openSheet(cfg.title, html, { form: fid, save: cfg.saveLabel === '記録する' ? '記録' : '保存' });
+  var el = openSheet(cfg.title, html, { form: fid, save: cfg.saveLabel === '記録する' ? '記録' : '保存', tabs: cfg.tabs });
   el._form = cfg;
   return el;
 }
@@ -1734,7 +1735,7 @@ function openLogForm(opt) {
     delete LF.v.tagList;
     if (d) toast('書きかけの続きです');
   }
-  openSheet(LF.isNew ? '追加' : '記録を編集', '<form data-submit="log" class="form" id="logForm"></form>', { form: 'logForm', save: LF.isNew ? '記録' : '保存', onClose: function() { saveDraft(); LF = null; } });
+  openSheet(LF.isNew ? '追加' : '記録を編集', '<form data-submit="log" class="form" id="logForm"></form>', { form: 'logForm', save: LF.isNew ? '記録' : '保存', tabs: LF.isNew ? 'log' : '', onClose: function() { saveDraft(); LF = null; } });
   drawLogForm();
 }
 
@@ -1751,23 +1752,28 @@ function rateSection() {
 }
 function scoreDots(k) { var s = Number(LF.v[k]) || 0; return '<span class="dots">' + [1, 2, 3, 4, 5].map(function(n) { return '<button type="button" class="' + (n <= s ? 'on' : '') + '" data-act="lfScore" data-k="' + k + '" data-v="' + n + '" aria-label="' + n + '" aria-pressed="' + (n === s) + '">' + n + '</button>'; }).join('') + '</span>'; }
 function lfSummary() { return [dateLabel(LF.v.timestamp) + ' ' + String(LF.v.timestamp).slice(11, 16), LF.v.author, LF.v.address].filter(Boolean).join('・'); }
-// 追加の画面の上部: ログとメモの切り替え
-function addSwitch(cur) { return '<div class="seg">' + [['log', 'ログ'], ['memo', 'メモ・気になる']].map(function(t) { return '<button type="button" class="' + (cur === t[0] ? 'on' : '') + '" data-act="addSwitch" data-v="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>'; }
+// 追加の画面の一番下: ログ・メモ・からだの切り替え（親指で届く位置）
+var ADD_TABS = [['log', 'ログ', 'log'], ['memo', 'メモ', 'memo'], ['body', 'からだ', 'body']];
+function addTabs(cur) { return '<div class="addtabs" role="tablist" aria-label="記録の種類">' + ADD_TABS.map(function(t) { var on = cur === t[0]; return '<button type="button" role="tab" class="' + (on ? 'on' : '') + '" aria-selected="' + on + '" data-act="addSwitch" data-v="' + t[0] + '">' + icon(t[2]) + '<span>' + t[1] + '</span></button>'; }).join('') + '</div>'; }
+// ログ⇔メモは書いた文と写真を持っていく。からだへ移るとき、ログは書きかけとして残す
 ACT.addSwitch = function(el) {
   if (el.classList.contains('on')) return;
-  var toLog = el.dataset.v === 'log', f = el.closest('form').elements, title = toLog ? '' : f.title.value, text = toLog ? [f.text.value, f.url.value].filter(Boolean).join('\n') : f.memo.value, photos = [];
-  if (!toLog) { commitTagInput(); }
-  var tags = !toLog && TP ? TP.list.slice() : [];
-  if (toLog && PF) { photos = PF.drafts.slice(); PF.drafts = []; }
-  if (!toLog && LF) { photos = LF.drafts.slice(); clearDraft(); LF.isNew = false; }
+  var to = el.dataset.v, sh = el.closest('.sheet'), from = sh.dataset.add, form = sh.querySelector('form'), f = form ? form.elements : {}, title = '', text = '', tags = [], photos = [];
+  if (from === 'memo') {
+    text = [f.text.value, f.url.value].filter(Boolean).join('\n');
+    if (to === 'body' && (text.trim() || (PF && PF.drafts.length))) { toast('書きかけのメモがあります。記録するか消してから切り替えてください'); return; }
+    if (PF) { photos = PF.drafts.slice(); PF.drafts = []; }
+  }
+  if (from === 'log' && to === 'memo') { commitTagInput(); title = f.title.value; text = f.memo.value; tags = TP ? TP.list.slice() : []; photos = LF.drafts.slice(); clearDraft(); LF.isNew = false; }
   closeSheet();
-  if (toLog) openLogForm({ preset: { title: title, memo: text }, photos: photos });
-  else noteForm(null, { title: title, body: text, tags: tags, photos: photos });
+  if (to === 'log') openLogForm(from === 'memo' ? { preset: { title: '', memo: text }, photos: photos } : {});
+  else if (to === 'memo') noteForm(null, { title: title, body: text, tags: tags, photos: photos });
+  else bodyRecord();
 };
 
 function drawLogForm() {
   var v = LF.v, c = catOf(v.category), ph = formPhotos(), sec = function(t, body, note) { return '<section class="fs"><h3>' + t + (note ? '<small>' + note + '</small>' : '') + '</h3>' + body + '</section>'; };
-  $('logForm').innerHTML = (LF.isNew ? addSwitch('log') : '') +
+  $('logForm').innerHTML =
     sec('タイトル', '<input name="title" value="' + esc(v.title) + '" data-input="lf" data-change="lfTitle" required autocomplete="off" placeholder="店名・場所・作品名・出来事" aria-label="タイトル">') +
     sec('分類', '<div class="chips wrap">' + Object.keys(cats()).concat(v.category && !cats()[v.category] ? [v.category] : []).map(function(k) { return '<button type="button" class="chip ' + (k === v.category ? 'on' : '') + '" data-act="lfCat" data-v="' + esc(k) + '">' + esc(k) + '</button>'; }).join('') + '</div><div class="two"><select name="subCategory" data-change="lf" aria-label="中分類">' + options([['', '中分類']].concat(c.sub), v.subCategory) + '</select>' + (c.prices.length ? '<select name="price" data-change="lf" aria-label="価格帯・時間">' + options([['', v.category === 'レシピ' ? '所要時間' : '価格帯']].concat(c.prices), v.price) + '</select>' : '') + '</div>') +
     (c.scores.length ? sec('項目別の評価', '<div class="scores">' + c.scores.map(function(t, i) { var h = scoreHint(v.category, i); return '<div><span>' + esc(t) + (h ? '<small class="muted blk">5: ' + esc(h) + '</small>' : '') + '</span>' + scoreDots('s' + (i + 1)) + '</div>'; }).join('') + '</div>', '5 に近いほど良い') : '') +
@@ -2214,7 +2220,7 @@ function noteForm(n, preset) {
   var v = { text: text, url: n ? n.url : preset.url || '', due: n ? n.due : preset.due || '', author: n ? n.author : myName() || names()[0] };
   var el = openForm({
     title: n ? '投稿を編集' : '追加', values: v, saveLabel: n ? '保存' : '記録する',
-    head: n ? '' : addSwitch('memo'),
+    tabs: n ? '' : 'memo',
     fields: [],
     extra: '<div class="pwrite"><textarea name="text" rows="5" data-input="postText" aria-label="本文" placeholder="いまどうしてる？ 気になるものは？（# でタグ）">' + esc(v.text) + '</textarea><div id="hashSug" class="hashsug" role="listbox" hidden></div></div>' +
       '<div class="ptools"><label class="tool want' + (mine ? ' on' : '') + '" title="気になる"><input type="checkbox" name="want" data-change="pfWant"' + (mine ? ' checked' : '') + (me ? '' : ' disabled') + '>' + icon('heart') + '<span>気になる</span></label>' +
@@ -2473,7 +2479,7 @@ function bodyRecord(key) {
   if (key > calKey(new Date())) key = calKey(new Date());
   var d = calDay(key), isToday = key === calKey(new Date());
   openSheet('体調・習慣を記録', '<form class="form brec" data-submit="bodyRec" id="bodyRecForm" data-date="' + key + '"><div class="bday"><button type="button" class="icon-btn" data-act="bodyDay" data-v="-1" aria-label="前の日">' + icon('left') + '</button><b>' + (d.getMonth() + 1) + '/' + d.getDate() + '（' + '日月火水木金土'[d.getDay()] + '）' + (isToday ? '<small>きょう</small>' : '') + '</b><button type="button" class="icon-btn" data-act="bodyDay" data-v="1" aria-label="次の日"' + (isToday ? ' disabled' : '') + '>' + icon('right') + '</button>' + wxLine(key) + '</div>' +
-    bodyForm(key, me) + '<div class="lbl">習慣</div>' + habitToday(key) + '<div class="form-foot stick"><button type="button" class="btn" data-act="closeSheet">閉じる</button><button type="submit" class="btn primary">記録する</button></div></form>', { form: 'bodyRecForm', save: '記録' });
+    bodyForm(key, me) + '<div class="lbl">習慣</div>' + habitToday(key) + '<div class="form-foot stick"><button type="button" class="btn" data-act="closeSheet">閉じる</button><button type="submit" class="btn primary">記録する</button></div></form>', { form: 'bodyRecForm', save: '記録', tabs: 'body' });
 }
 ACT.bodyDay = function(el) {
   var f = $('bodyRecForm'), k = calKey(calAdd(calDay(f.dataset.date), Number(el.dataset.v)));
