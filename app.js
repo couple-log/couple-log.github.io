@@ -143,7 +143,7 @@ var ICONS = {
   wthunder: 'M7.500 13.500h9.500a3.500 3.500 0 00.300-7 5.500 5.500 0 00-10.400 1.500A3 3 0 007.500 13.500zM13 14.500l-2.500 3.500h3.500l-2.500 3.500',
   reply: 'M4 5h16v11H10l-5 4v-4H4z', more: 'M5.5 12h.01M12 12h.01M18.5 12h.01', hash: 'M10 4L8 20M16 4l-2 16M5 9h15M4 15h15',
   bell: 'M6.5 16.5V11a5.500 5.500 0 0111 0v5.500l1.500 2h-14zM10 20.500a2 2 0 004 0',
-  close: 'M6 6l12 12M18 6L6 18', down: 'M6 9l6 6 6-6', up: 'M6 15l6-6 6 6', edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', map: 'M9 4L3 6.500v13.500l6-2.500 6 2.500 6-2.500V4l-6 2.500zM9 4v13.500M15 6.500V20', heart: 'M12 20s-7.500-4.600-9-9.500C2 7 4.500 4.500 7.500 4.500c2 0 3.500 1.200 4.500 2.700 1-1.500 2.500-2.700 4.500-2.700 3 0 5.500 2.500 4.500 6C19.500 15.400 12 20 12 20z', check: 'M5 12.500l4.500 4.500L19 7.500', pin: 'M9 3h6l-1 6 4 4H6l4-4zM12 13v8', clock: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l3.500 2', left: 'M15 5l-7 7 7 7', right: 'M9 5l7 7-7 7', camera: 'M4 8h4l1.500-3h5L16 8h4v11H4zM12 16.500a3.500 3.500 0 100-7 3.500 3.500 0 000 7z'
+  book: 'M5 4.5A1.5 1.5 0 016.5 3H19v15H6.5A1.5 1.5 0 005 19.5zM5 19.5A1.5 1.5 0 006.5 21H19v-3M9 7h6M9 10.5h4', close: 'M6 6l12 12M18 6L6 18', down: 'M6 9l6 6 6-6', up: 'M6 15l6-6 6 6', edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', map: 'M9 4L3 6.500v13.500l6-2.500 6 2.500 6-2.500V4l-6 2.500zM9 4v13.500M15 6.500V20', heart: 'M12 20s-7.500-4.600-9-9.500C2 7 4.500 4.500 7.500 4.500c2 0 3.500 1.200 4.500 2.700 1-1.500 2.500-2.700 4.500-2.700 3 0 5.500 2.500 4.500 6C19.500 15.400 12 20 12 20z', check: 'M5 12.500l4.500 4.500L19 7.500', pin: 'M9 3h6l-1 6 4 4H6l4-4zM12 13v8', clock: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l3.500 2', left: 'M15 5l-7 7 7 7', right: 'M9 5l7 7-7 7', camera: 'M4 8h4l1.500-3h5L16 8h4v11H4zM12 16.500a3.500 3.500 0 100-7 3.500 3.500 0 000 7z'
 };
 function icon(n) { return '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="' + ICONS[n] + '"/></svg>'; }
 // 共有で届いた題名・本文・URL を分ける
@@ -160,8 +160,8 @@ function sharedParts(info) {
 // ============================================================
 // Core_State : 端末の控え・送信待ち・取得内容の重ね合わせ（画面に依存しない。テストから直接動かす）
 // ============================================================
-var TYPES = ['log', 'goal', 'holiday', 'wish', 'bucket', 'memo', 'body', 'habit', 'hlog', 'reward', 'weather'];
-var SAVE_FN = { log: 'saveLog', memo: 'saveMemo', goal: 'savePlan', holiday: 'savePlan', wish: 'savePlan', bucket: 'savePlan', body: 'saveBody', habit: 'saveHabit', hlog: 'saveHabitLog', reward: 'saveReward' };
+var TYPES = ['log', 'goal', 'holiday', 'wish', 'bucket', 'memo', 'body', 'habit', 'hlog', 'reward', 'weather', 'wiki', 'stock'];
+var SAVE_FN = { log: 'saveLog', memo: 'saveMemo', goal: 'savePlan', holiday: 'savePlan', wish: 'savePlan', bucket: 'savePlan', body: 'saveBody', habit: 'saveHabit', hlog: 'saveHabitLog', reward: 'saveReward', wiki: 'saveWiki', stock: 'saveStock' };
 var MAX_TRIES = 6;
 
 function emptyServer() {
@@ -2022,6 +2022,8 @@ SUBMIT.log = function() {
   // 編集中に送信が済んでいた写真を外した場合
   var sent = f.removed.filter(function(x) { return x.kind === 'pend'; }).map(function(x) { return x.key; }), now = splitList((store.get('log', f.id) || {}).photoIds);
   if (now.some(function(i) { return sent.indexOf(i) >= 0; })) store.patch('log', f.id, { photoIds: now.filter(function(i) { return sent.indexOf(i) < 0; }).join(',') });
+  var note = f.noteKey && noteByKey(f.noteKey); // 気になるからログを書いたら「叶った」に
+  if (note) setNoteDone(note, true);
   f.isNew = false;
   clearDraft(); closeSheet();
   toast('保存しました');
@@ -2174,7 +2176,7 @@ ACT.bucketEdit = function(el) {
 // Mod_Memo : メモ（旧「メモ・ナレッジ」と旧「気になるリスト」を 1 つの一覧で扱い、タグで分ける）
 // シートは元のまま 2 枚。新しいものは「メモ・ナレッジ」に入れる
 // ============================================================
-var MV = { q: '', tag: '', f: { want: false, due: false }, both: false, pin: false, shown: 40, open: {}, thread: {} };
+var MV = { q: '', tag: '', f: { want: false, due: false, done: false }, both: false, pin: false, shown: 40, open: {}, thread: {} };
 
 // 題名はなし（つぶやきの形）。昔の題名は本文の 1 行目として見せ、編集して保存したときに本文へ移す
 function postText(title, body) { title = String(title || '').trim(); body = String(body || ''); return title && body.indexOf(title) !== 0 ? title + (body ? '\n' + body : '') : body || title; }
@@ -2204,6 +2206,7 @@ function dueInfo(due, now) {
 function filteredNotes() {
   var l = notes().filter(function(n) {
     if (n.parent) return false;
+    if (MV.f.done ? !n.done : n.done) return false;
     if (MV.f.want && !n.want) return false;
     if (MV.f.due && !n.due) return false;
     if (MV.both && !n.mutual) return false;
@@ -2219,18 +2222,18 @@ function filteredNotes() {
 }
 
 RENDER.memo = function() {
-  var all = notes().filter(function(n) { return !n.parent; }), cnt = {}, tags;
+  var all = notes().filter(function(n) { return !n.done && !n.parent; }), cnt = {}, tags;
   all.forEach(function(n) { n.tags.forEach(function(t) { cnt[t] = (cnt[t] || 0) + 1; }); });
   tags = Object.keys(cnt).filter(function(t) { return t !== WANT_TAG; }).sort(function(a, b) { return pinRank(a) - pinRank(b) || cnt[b] - cnt[a]; }).slice(0, 14);
   if (MV.tag && !hasTag(tags, MV.tag)) tags.unshift(MV.tag);
-  $('main').innerHTML = '<div class="row mfilter"><input type="search" class="grow" placeholder="メモを検索" value="' + esc(MV.q) + '" data-input="memoQ" aria-label="メモを検索">' + [['want', 'heart', WANT_TAG], ['due', 'clock', '期限あり']].map(function(t) { return '<button type="button" class="fbtn f-' + t[0] + (MV.f[t[0]] ? ' on' : '') + '" data-act="noteSeg" data-v="' + t[0] + '" aria-pressed="' + MV.f[t[0]] + '" aria-label="' + t[2] + '" title="' + t[2] + '">' + icon(t[1]) + '<small>' + t[2] + '</small></button>'; }).join('') + '</div>' +
+  $('main').innerHTML = '<div class="row mfilter"><input type="search" class="grow" placeholder="メモを検索" value="' + esc(MV.q) + '" data-input="memoQ" aria-label="メモを検索">' + [['want', 'heart', WANT_TAG], ['due', 'clock', '期限あり'], ['done', 'check', '完了']].map(function(t) { return '<button type="button" class="fbtn f-' + t[0] + (MV.f[t[0]] ? ' on' : '') + '" data-act="noteSeg" data-v="' + t[0] + '" aria-pressed="' + MV.f[t[0]] + '" aria-label="' + t[2] + '" title="' + t[2] + '">' + icon(t[1]) + '<small>' + t[2] + '</small></button>'; }).join('') + '</div>' +
     tagStrip('<button type="button" class="chip ' + (MV.pin ? 'on' : '') + '" data-act="notePinF">' + icon('pin') + 'ピン留め</button><button type="button" class="chip ' + (MV.both ? 'on' : '') + '" data-act="noteBoth">両想い<small>' + all.filter(function(n) { return n.mutual; }).length + '</small></button>' + tags.map(function(t) { return '<button type="button" class="chip ' + (MV.tag && sameTag(MV.tag, t) ? 'on' : '') + '" data-act="tag" data-tag="#' + esc(t) + '">#' + esc(t) + '<small>' + (cnt[t] || 0) + '</small></button>'; }).join('')) + '<div id="memoList"></div>';
   RENDER.memoList();
   tagEdges($('main'));
 };
 RENDER.memoList = function() {
   var l = filteredNotes(), rep = repliesByParent();
-  $('memoList').innerHTML = (l.length ? '<div class="tl">' + l.slice(0, MV.shown).map(function(n) { return postHtml(n, rep[n.id] || []); }).join('') + '</div>' : '<div class="empty">' + (MV.f.want && !MV.f.due ? 'ハートを押すと「気になる」になり、ここに並びます' : '当てはまるメモがありません') + '</div>') + (l.length > MV.shown ? '<button type="button" class="btn more" data-act="memoMore">もっと見る（残り ' + (l.length - MV.shown) + '）</button>' : '');
+  $('memoList').innerHTML = (l.length ? '<div class="tl">' + l.slice(0, MV.shown).map(function(n) { return postHtml(n, rep[n.id] || []); }).join('') + '</div>' : '<div class="empty">' + (MV.f.done ? '「完了」「叶った」にしたメモがここに並びます' : MV.f.want && !MV.f.due ? 'ハートを押すと「気になる」になり、ここに並びます' : '当てはまるメモがありません') + '</div>') + (l.length > MV.shown ? '<button type="button" class="btn more" data-act="memoMore">もっと見る（残り ' + (l.length - MV.shown) + '）</button>' : '');
   watchPhotos($('memoList'));
 };
 // 返信: 親の ID ごとに古い順
@@ -2243,6 +2246,16 @@ function repliesByParent() {
 function authorNo(name) { var i = names().indexOf(name); return i >= 0 ? i + 1 : 0; }
 function ava(name) { var n = authorNo(name), p = n ? person(n) : null; return avaOf(n, p ? p.mark : String(name || '・').slice(0, 1), p ? p.img : ''); }
 function avaOf(n, mark, img) { return img ? '<span class="pava a' + n + ' pimg" aria-hidden="true"><img src="' + esc(img) + '" alt=""></span>' : '<span class="pava a' + n + (mark.length > 1 ? ' m2' : '') + '" aria-hidden="true">' + esc(mark) + '</span>'; }
+// 表示用の本文: #タグ は右にまとめて出すので、行末とタグだけの行の #タグ は消し、文中のものは # を外して言葉として残す
+function viewText(text) {
+  var tail = new RegExp('(^|[\\s\\u3000]+)(?:[#＃][' + TAG_CHARS + ']{1,30}[\\s\\u3000]*)+$'), mid = new RegExp('(^|[\\s\\u3000、。,.!?！？()（）「」『』【】])[#＃]([' + TAG_CHARS + ']{1,30})', 'g'), out = [];
+  String(text || '').split('\n').forEach(function(l) {
+    var t = l.replace(tail, '');
+    if (l.trim() && !t.trim()) return;
+    out.push(t.replace(mid, '$1$2'));
+  });
+  return out.join('\n').replace(/\s+$/, '');
+}
 // 投稿日時: 月/日 時:分（今年でなければ年も。時刻のない昔の行は日付だけ）
 function postWhen(s, now) {
   var d = toDate(s);
@@ -2258,17 +2271,17 @@ function postPhotos(n) {
 function postHtml(n, replies) {
   var me = store.st.server.me, k = esc(n.key), d = dueInfo(n.due), mine = me && isLiked(n.x['like' + me.n]), other = me && isLiked(n.x['like' + (3 - me.n)]), url = safeUrl(n.url), open = MV.open[n.key], thread = MV.thread[n.key];
   var who = n.mutual ? '両想い' : other && !mine ? dispNames()[2 - me.n] + 'が気になる' : mine ? '気になる' : '';
-  var inText = extractTags(n.text).map(function(x) { return x.slice(1); }), tags = n.tags.filter(function(t) { return t !== WANT_TAG && !hasTag(inText, t); });
-  return '<article class="post" data-type="' + n.type + '" data-id="' + esc(n.id) + '">' + ava(n.author) + '<div class="pmain">' +
-    '<div class="phead"><b>' + esc(dispName(n.author)) + '</b><span class="muted">' + esc(postWhen(n.created || n.date)) + '</span>' + (n.pinned ? icon('pin') : '') + (n._pending ? '<span class="muted">未送信</span>' : '') + (d ? '<span class="pill due ' + d.cls + '">' + esc(d.short) + '</span>' : '') + '</div>' +
-    (n.text ? '<div class="ptext">' + richText(n.text, photosOf(n.x), 'thumb') + '</div>' : '') + postPhotos(n) +
+  var tags = n.tags.filter(function(t) { return t !== WANT_TAG; }), shown = viewText(n.text); // タグはいつも右に小さく
+  return '<article class="post' + (n.done ? ' is-done' : '') + '" data-type="' + n.type + '" data-id="' + esc(n.id) + '">' + ava(n.author) + '<div class="pmain">' +
+    '<div class="phead"><b>' + esc(dispName(n.author)) + '</b><span class="muted">' + esc(postWhen(n.created || n.date)) + '</span>' + (n.pinned ? icon('pin') : '') + (n.done ? '<span class="pill okp">' + (n.want ? '叶った' : '完了') + '</span>' : '') + (n._pending ? '<span class="muted">未送信</span>' : '') + (d ? '<span class="pill due ' + d.cls + '">' + esc(d.short) + '</span>' : '') + '</div>' +
+    (shown ? '<div class="ptext">' + richText(shown, photosOf(n.x), 'thumb') + '</div>' : '') + postPhotos(n) +
     (url && String(n.text).indexOf(url) < 0 ? '<a class="plink ell" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer"><b>' + esc(domainOf(url)) + '</b> <span class="muted">' + esc(url.replace(/^https?:\/\/(www\.)?[^\/]+/, '')) + '</span></a>' : '') +
     '<div class="pacts"><button type="button" class="pact" data-act="noteThread" data-key="' + k + '" aria-label="返信">' + icon('reply') + '<span>' + (replies.length || '') + '</span></button>' +
     '<button type="button" class="pact ppin' + (n.pinned ? ' on' : '') + '" data-act="notePin" data-key="' + k + '" aria-pressed="' + n.pinned + '" aria-label="' + (n.pinned ? 'ピンを外す' : 'ピン留め（上に固定）') + '">' + icon('pin') + '</button>' +
     '<button type="button" class="pact pedit' + (open ? ' on' : '') + '" data-act="noteOpen" data-key="' + k + '" aria-label="編集・ほかの操作" aria-expanded="' + !!open + '">' + icon('edit') + '</button>' +
     '<button type="button" class="pact want ' + (n.mutual ? 'both' : mine ? 'mine' : other ? 'theirs' : '') + '" data-act="want" data-key="' + k + '" aria-pressed="' + !!mine + '" aria-label="気になる">' + icon('heart') + '<span>' + esc(who) + '</span></button>' +
     (tags.length ? '<span class="ptags ell">' + tagButtons(tags) + '</span>' : '') + '</div>' +
-    (open ? '<div class="row acts"><button type="button" class="btn small" data-act="noteEdit" data-key="' + k + '">編集</button><button type="button" class="btn small" data-act="noteLog" data-key="' + k + '">ログに書く</button>' + (d ? '<span class="muted">期限 ' + esc(d.label) + '</span>' : '') + '<button type="button" class="icon-btn aclose" data-act="noteOpen" data-key="' + k + '" aria-label="閉じる">' + icon('close') + '</button></div>' : '') +
+    (open ? '<div class="row acts"><button type="button" class="btn small" data-act="noteEdit" data-key="' + k + '">編集</button><button type="button" class="btn small" data-act="noteLog" data-key="' + k + '">ログに書く</button><button type="button" class="btn small" data-act="noteDone" data-key="' + k + '">' + (n.done ? '未完了に戻す' : n.want ? '叶った' : '完了にする') + '</button>' + (d ? '<span class="muted">期限 ' + esc(d.label) + '</span>' : '') + '<button type="button" class="icon-btn aclose" data-act="noteOpen" data-key="' + k + '" aria-label="閉じる">' + icon('close') + '</button></div>' : '') +
     (thread ? '<div class="replies">' + replies.map(replyHtml).join('') + (thread === 'view' ? '<button type="button" class="sadd ragain" data-act="replyOpen" data-key="' + k + '">' + icon('reply') + '返信する</button>' : thread ? '<form class="rbox" data-submit="reply" data-key="' + k + '"><textarea name="text" rows="1" placeholder="返信する" aria-label="返信" data-input="replyGrow"></textarea><button type="submit" class="btn small primary">返信</button></form>' : '') + '</div>' : '') +
     '</div></article>';
 }
@@ -2305,6 +2318,9 @@ ACT.want = function(el) {
 ACT.noteSeg = function(el) { var k = el.dataset.v; MV.f[k] = !MV.f[k]; MV.shown = 40; RENDER.memo(); };
 ACT.notePinF = function() { MV.pin = !MV.pin; RENDER.memo(); };
 ACT.noteBoth = function() { MV.both = !MV.both; RENDER.memo(); };
+// 完了（気になるものは「叶った」）。完了にしたものは一覧から外れ、「完了」で見られる
+function setNoteDone(n, on) { store.patch(n.type, n.id, n.type === 'memo' ? { state: on ? '完了' : '' } : { status: on ? '訪問済' : '気になる' }); }
+ACT.noteDone = function(el) { MV.open[el.dataset.key] = false; var n = noteByKey(el.dataset.key), on = !n.done; setNoteDone(n, on); toast(on ? (n.want ? '「叶った」にしました' : '完了にしました') : '未完了に戻しました', function() { setNoteDone(n, !on); }); };
 ACT.notePin = function(el) { var n = noteByKey(el.dataset.key); store.patch(n.type, n.id, { pinned: n.pinned ? '' : 'true' }); toast(n.pinned ? 'ピンを外しました' : 'いちばん上に固定しました'); };
 // 「済み」になるのは、ログを保存できたとき（途中でやめても状態が変わらない）
 ACT.noteLog = function(el) {
@@ -3292,6 +3308,9 @@ function buildNotices(d, now) {
       if (p && p.author === mine && recent(n.created)) out.push({ key: 'reply:' + n.key, at: n.created, kind: 'memo', title: od + 'が返信しました', sub: short(n.text), go: { note: p.key, thread: true } });
     });
   }
+  // 相手が「買う」に入れた品目（1 日分をまとめて 1 件）
+  var buy = (d.stocks || []).filter(function(x) { return x.need === '1' && String(x.changedBy) === String(3 - d.me) && recent(x.needAt); });
+  if (buy.length) { var last = buy.map(function(x) { return dateKey(x.needAt); }).sort().pop(); out.push({ key: 'buy:' + last, at: last, kind: 'buy', title: od + 'が買うものを足しました', sub: short(buy.map(function(x) { return x.name; }).join('・')), go: { tab: 'wiki', shop: true } }); }
   d.notes.forEach(function(n) {
     if (n.parent) return;
     if (n.mutual && recent(n.x.updatedAt)) out.push({ key: 'both:' + n.key, at: dateKey(n.x.updatedAt), kind: 'heart', title: '両想いになりました', sub: short(n.text), go: { note: n.key } });
@@ -3312,7 +3331,7 @@ function noticeData() {
   var hl = [];
   try { hl = holidayLists().up.map(function(r) { return { name: r.rec ? r.rec.name : r.name, startDate: r.startDate || '' }; }).filter(function(h) { return h.startDate && h.name; }); } catch (e) {}
   return {
-    me: n, names: names(), disp: dispNames(), logs: store.list('log'), notes: notes(), bodyOn: !!bodyOn, holidays: hl,
+    me: n, names: names(), disp: dispNames(), stocks: store.list('stock'), logs: store.list('log'), notes: notes(), bodyOn: !!bodyOn, holidays: hl,
     bodyToday: store.list('body').some(function(r) { return r.who === String(n) && dateKey(r.date).slice(0, 10) === today; }) || store.list('hlog').some(function(r) { return r.who === String(n) && dateKey(r.date).slice(0, 10) === today; })
   };
 }
@@ -3346,7 +3365,7 @@ function sendNotices(l) {
     if (fresh.length > 3) r.showNotification('ほかに ' + (fresh.length - 3) + ' 件のお知らせ', { tag: 'more', icon: './icon-192.png' });
   }).catch(function() {});
 }
-var NOTICE_ICON = { log: 'log', memo: 'reply', heart: 'heart', due: 'flag', body: 'body', plan: 'plan' };
+var NOTICE_ICON = { buy: 'check', log: 'log', memo: 'reply', heart: 'heart', due: 'flag', body: 'body', plan: 'plan' };
 ACT.notices = function() {
   var l = noticeList(), on = !!prefs().notify && window.Notification && Notification.permission === 'granted';
   APP.notices = l;
@@ -3367,9 +3386,10 @@ ACT.noticeGo = function(el) {
   var x = (APP.notices || [])[Number(el.dataset.i)]; if (!x) return;
   closeAllSheets();
   if (x.go.log) { go('log'); openLog(x.go.log); return; }
+  if (x.go.shop) setPref('wikiView', 'shop');
   if (x.go.tab) { go(x.go.tab); return; }
   if (x.go.note) {
-    MV.q = ''; MV.tag = ''; MV.f = { want: false, due: false }; MV.pin = false; MV.both = false; MV.shown = 400;
+    MV.q = ''; MV.tag = ''; MV.f = { want: false, due: false, done: false }; MV.pin = false; MV.both = false; MV.shown = 400;
     if (x.go.thread) MV.thread[x.go.note] = 'view';
     go('memo');
     var id = x.go.note.split(':')[1], a = document.querySelector('article.post[data-id="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]');
@@ -3677,6 +3697,271 @@ ACT.catDel = function(el) {
 };
 
 // ============================================================
+// Mod_Wiki : ふたりの手帖（夫婦の wiki）。家事の分担・お金のルール・暮らしのコツなどをページにまとめる
+// ページはシート「ふたりの手帖」の 1 行。ふたりとも編集でき、最後に直した人（editedBy = 1 / 2）を残す
+// 本文の書き方: 「## 見出し」「- 箇条書き」「1. 番号」「[ ] チェック」「A | B | C で表」。#タグ と URL も使える
+// ============================================================
+var WIKI_SECTIONS = ['家事', 'お金', '暮らし', '料理', '健康', '決めごと', 'コツ・ナレッジ', 'その他'];
+var WV = { q: '', sec: '' };
+
+// ひな形（{1} {2} はふたりの名前に置きかえる）
+var WIKI_TPL = [
+  { name: '白紙', section: 'その他', title: '', body: '' },
+  { name: '家事の分担', section: '家事', title: '家事の分担', body: ['## 毎日の家事', '家事 | 担当 | メモ', '夕食づくり | {1} |', '食器洗い | {2} |', '洗濯 | ふたり |', 'ゴミ出し | {1} | 曜日はゴミの日のページへ', '', '## ときどきの家事', '家事 | 担当 | 頻度', 'お風呂掃除 | {2} | 週 1', 'トイレ掃除 | {1} | 週 1', '布団を干す | ふたり | 月 1', '', '## 決めたこと', '- 手が空いている方が先にやる', '- 体調が悪い日は無理をしない', '[ ] 3 か月に一度、分担を見直す'].join('\n') },
+  { name: 'お金のルール', section: 'お金', title: 'お金のルール', body: ['## 共通の財布', '- 毎月 　円ずつ入れる', '- 食費・日用品・家賃はここから払う', '', '## 相談すること', '- 　円以上の買い物は相談する', '', '## 毎月の支払い', '項目 | 金額 | 支払日 | 担当', '家賃 |  | 27 日 | {1}', '電気・ガス・水道 |  | 引き落とし | {2}'].join('\n') },
+  { name: '家のこと', section: '暮らし', title: '家のこと', body: ['## ゴミの日', '曜日 | 種類', '月・木 | 燃えるごみ', '水 | 資源ごみ', '', '## 家電と保証', '名前 | 買った日 | 保証', '冷蔵庫 |  |', '', '## 困ったときの連絡先', '- 管理会社：', '- 水まわり：'].join('\n') },
+  { name: 'コツ・やり方', section: 'コツ・ナレッジ', title: '', body: ['## やり方', '1. ', '2. ', '', '## コツ', '- ', '', '## 参考', '- '].join('\n') },
+  { name: 'チェックリスト', section: '決めごと', title: '', body: ['## 出かける前', '[ ] 戸締まり', '[ ] ガスの元栓', '[ ] エアコン'].join('\n') }
+];
+function tplText(s) { var d = dispNames(); return String(s).replace(/\{1\}/g, d[0]).replace(/\{2\}/g, d[1]); }
+
+function wikiPages() { return store.list('wiki'); }
+function wikiSec(x) { return x.section || 'その他'; }
+function wikiPinned(x) { return x.pinned === 'true' || x.pinned === '1' || x.pinned === true; }
+// 本文の 1 行目（見出し・表・印を除く）を、一覧の説明に
+function wikiExcerpt(body) {
+  var l = String(body || '').split('\n').map(function(t) { return t.trim(); }).filter(function(t) { return t && !/^#{2,3}\s/.test(t) && t.indexOf('|') < 0; })[0] || '';
+  return l.replace(/^(\[[ xX]?\]|[-・*]|\d+[.．)])\s*/, '');
+}
+function wikiWho(x) { var n = Number(x.editedBy) || authorNo(x.author); return n ? person(n).name : dispName(x.author); }
+
+// ---- 本文の表示 ----
+function wikiCells(line) { var c = String(line).split('|').map(function(t) { return t.trim(); }); if (c.length > 1 && c[0] === '') c.shift(); if (c.length > 1 && c[c.length - 1] === '') c.pop(); return c; }
+function isTableLine(t) { return t.indexOf('|') >= 0 && !/^https?:\/\/\S+$/.test(t.trim()) && wikiCells(t).length >= 2; }
+// 表のセルが名前ならその人の色で。担当の列があれば、人ごとの数を下に出す
+function wikiTable(rows) {
+  rows = rows.filter(function(r) { return !/^[\s|:\-]+$/.test(r); });
+  if (!rows.length) return '';
+  var head = wikiCells(rows[0]), body = rows.slice(1).map(wikiCells), dn = dispNames(), keys = names(), col = head.indexOf('担当'), cnt = {};
+  var who = function(t) { var i = dn.indexOf(t); if (i < 0) i = keys.indexOf(t); return i >= 0 ? i + 1 : t === 'ふたり' ? 3 : 0; };
+  var cell = function(t) { var w = who(t); return w ? '<span class="wwho w' + w + '">' + esc(t) + '</span>' : richText(t, []); };
+  if (col >= 0) body.forEach(function(r) { var w = who(r[col] || ''); if (w) cnt[w] = (cnt[w] || 0) + 1; });
+  return '<div class="wtable"><table><thead><tr>' + head.map(function(t) { return '<th>' + esc(t) + '</th>'; }).join('') + '</tr></thead><tbody>' + body.map(function(r) { return '<tr>' + head.map(function(_, i) { return '<td>' + cell(r[i] || '') + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>' +
+    (Object.keys(cnt).length ? '<p class="wsum">担当の数　' + [1, 2, 3].filter(function(w) { return cnt[w]; }).map(function(w) { return '<span class="wwho w' + w + '">' + esc(w === 3 ? 'ふたり' : dn[w - 1]) + '</span> ' + cnt[w]; }).join('・') + '</p>' : '');
+}
+function wikiHtml(body) {
+  var lines = String(body || '').split('\n'), h = '', list = '', i = 0, m;
+  var close = function() { if (list) { h += '</' + list + '>'; list = ''; } };
+  var open = function(t) { if (list !== t) { close(); h += '<' + t + ' class="wl">'; list = t; } };
+  while (i < lines.length) {
+    var l = lines[i], t = l.trim();
+    if (isTableLine(t)) { close(); var rows = []; while (i < lines.length && isTableLine(lines[i].trim())) rows.push(lines[i++]); h += wikiTable(rows); continue; }
+    if ((m = /^(#{2,3})\s+(.+)$/.exec(t))) { close(); h += m[1].length === 2 ? '<h3 class="wh">' + richText(m[2], []) + '</h3>' : '<h4 class="wh">' + richText(m[2], []) + '</h4>'; }
+    else if ((m = /^\[( |x|X)?\]\s*(.*)$/.exec(t))) { close(); var on = !!m[1] && m[1] !== ' '; h += '<button type="button" class="wck' + (on ? ' on' : '') + '" data-act="wikiCheck" data-line="' + i + '" aria-pressed="' + on + '"><i>' + icon('check') + '</i><span>' + richText(m[2], []) + '</span></button>'; }
+    else if ((m = /^[-・*]\s+(.*)$/.exec(t))) { open('ul'); h += '<li>' + richText(m[1], []) + '</li>'; }
+    else if ((m = /^\d+[.．)]\s+(.*)$/.exec(t))) { open('ol'); h += '<li>' + richText(m[1], []) + '</li>'; }
+    else if (!t) { close(); h += '<div class="wsp"></div>'; }
+    else { close(); h += '<p>' + richText(l, []) + '</p>'; }
+    i++;
+  }
+  close();
+  return h;
+}
+// チェックの行を付け外しした本文
+function toggleCheck(body, line) {
+  var l = String(body || '').split('\n');
+  if (l[line] === undefined) return body;
+  l[line] = l[line].replace(/^(\s*)\[( |x|X)?\]/, function(m, sp, v) { return sp + (v && v !== ' ' ? '[ ]' : '[x]'); });
+  return l.join('\n');
+}
+
+// ---- 一覧 ----
+// 手帖のタブ: 上で「買い物ボード」と「ページ」を切り替える（端末ごとに覚える）
+function wikiTabs(view) { return '<div class="wseg" role="tablist" aria-label="手帖の表示">' + [['shop', '買い物ボード'], ['pages', 'ページ']].map(function(t) { var on = t[0] === view; return '<button type="button" role="tab" class="' + (on ? 'on' : '') + '" aria-selected="' + on + '" data-act="wikiView" data-v="' + t[0] + '">' + t[1] + (t[0] === 'shop' ? '<small>' + stockItems().filter(stockNeed).length + '</small>' : '') + '</button>'; }).join('') + '</div>'; }
+ACT.wikiView = function(el) { setPref('wikiView', el.dataset.v); RENDER.wiki(); };
+RENDER.wiki = function() {
+  if (prefs().wikiView !== 'pages') { $('main').innerHTML = wikiTabs('shop') + '<div id="stockBox">' + stockBoard() + '</div>'; return; }
+  var secs = WIKI_SECTIONS.concat(wikiPages().map(wikiSec).filter(function(s) { return WIKI_SECTIONS.indexOf(s) < 0; })).filter(function(s, i, a) { return a.indexOf(s) === i && wikiPages().some(function(x) { return wikiSec(x) === s; }); });
+  $('main').innerHTML = wikiTabs('pages') + '<p class="muted whead">家事の分担やお金のルール、暮らしのコツを、ふたりでまとめておく場所です。</p>' +
+    '<div class="row mfilter"><input type="search" class="grow" placeholder="手帖を検索" value="' + esc(WV.q) + '" data-input="wikiQ" aria-label="手帖を検索"><button type="button" class="btn primary small" data-act="wikiNew">' + icon('plus') + 'ページ</button></div>' +
+    (secs.length > 1 ? tagStrip(['<button type="button" class="chip' + (WV.sec ? '' : ' on') + '" data-act="wikiSecF" data-v="">すべて</button>'].concat(secs.map(function(s) { return '<button type="button" class="chip' + (WV.sec === s ? ' on' : '') + '" data-act="wikiSecF" data-v="' + esc(s) + '">' + esc(s) + '</button>'; })).join('')) : '') +
+    '<div id="wikiList"></div>';
+  RENDER.wikiList();
+};
+RENDER.wikiList = function() {
+  if (!$('wikiList')) return;
+  var all = wikiPages(), l = all.filter(function(x) { return (!WV.sec || wikiSec(x) === WV.sec) && (!WV.q || matches([x.title, x.body, x.section].join(' '), WV.q)); });
+  l.sort(function(a, b) { return String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')); });
+  var row = function(x) { return '<button type="button" class="wrow" data-act="wikiOpen" data-id="' + esc(x.id) + '"><span class="grow"><b class="ell blk">' + (wikiPinned(x) ? icon('pin') : '') + esc(x.title || '無題') + '</b><span class="muted ell blk">' + esc(wikiExcerpt(x.body) || '（本文なし）') + '</span></span><span class="muted wmeta">' + esc(wikiWho(x)) + '<br>' + esc(postWhen(dateKey(x.updatedAt || x.createdAt))) + '</span></button>'; };
+  var groups = [];
+  if (WV.q || WV.sec) groups.push(['', l]);
+  else {
+    var pin = l.filter(wikiPinned);
+    if (pin.length) groups.push(['ピン留め', pin]);
+    var rest = l.filter(function(x) { return !wikiPinned(x); }), secs = WIKI_SECTIONS.concat(rest.map(wikiSec)).filter(function(s, i, a) { return a.indexOf(s) === i; });
+    secs.forEach(function(s) { var g = rest.filter(function(x) { return wikiSec(x) === s; }); if (g.length) groups.push([s, g]); });
+  }
+  $('wikiList').innerHTML = all.length ? (l.length ? groups.map(function(g) { return (g[0] ? '<h3 class="wgh">' + esc(g[0]) + '<small>' + g[1].length + '</small></h3>' : '') + '<div class="wlist">' + g[1].map(row).join('') + '</div>'; }).join('') : '<div class="empty">当てはまるページがありません</div>') :
+    '<div class="wfirst"><p>まずはひな形から始めると書きやすいです。</p><div class="wtpls">' + WIKI_TPL.slice(1).map(function(t, i) { return '<button type="button" class="btn" data-act="wikiTpl" data-i="' + (i + 1) + '">' + esc(t.name) + '</button>'; }).join('') + '</div></div>';
+};
+INPUT.wikiQ = function(el) { WV.q = el.value.trim(); RENDER.wikiList(); };
+ACT.wikiSecF = function(el) { WV.sec = el.dataset.v; RENDER.wiki(); };
+
+// ---- ページを見る ----
+ACT.wikiOpen = function(el) { openWiki(el.dataset.id); };
+function openWiki(id) {
+  var x = store.get('wiki', id);
+  if (!x) return;
+  var body = '<div class="wpage" data-id="' + esc(id) + '"><p class="muted wcrumb">' + esc(wikiSec(x)) + '</p><h2 class="ttl big">' + esc(x.title || '無題') + '</h2><p class="muted">' + esc(wikiWho(x)) + 'が ' + esc(postWhen(dateKey(x.updatedAt || x.createdAt))) + ' に更新' + (x._pending ? '・未送信' : '') + '</p>' +
+    '<div class="wbody">' + (x.body ? wikiHtml(x.body) : '<p class="muted">本文はまだありません。「編集」から書けます。</p>') + '</div>' +
+    '<div class="dtrash"><button type="button" class="sadd" data-act="wikiPin">' + icon('pin') + (wikiPinned(x) ? 'ピンを外す' : '一覧の上に固定する') + '</button><button type="button" class="sadd danger" data-act="wikiTrash">このページをゴミ箱へ移す</button></div>' +
+    '<div class="form-foot stick"><button type="button" class="btn" data-act="closeSheet">閉じる</button><button type="button" class="btn primary" data-act="wikiEdit">編集</button></div></div>';
+  if (APP.sheets.length && topSheet().querySelector('.wpage[data-id="' + id + '"]')) { topSheet().querySelector('.sheet-body').innerHTML = body; return; }
+  openSheet('手帖', body);
+}
+function wikiId(el) { return el.closest('[data-id]').dataset.id; }
+ACT.wikiCheck = function(el) { var id = wikiId(el), x = store.get('wiki', id); store.patch('wiki', id, { body: toggleCheck(x.body, Number(el.dataset.line)) }); openWiki(id); };
+ACT.wikiPin = function(el) { var id = wikiId(el), x = store.get('wiki', id); store.patch('wiki', id, { pinned: wikiPinned(x) ? '' : 'true' }); openWiki(id); };
+ACT.wikiTrash = function(el) { var id = wikiId(el); closeSheet(); trashItem('wiki', id, 'ページ'); };
+ACT.wikiEdit = function(el) { var id = wikiId(el); closeSheet(); wikiForm(store.get('wiki', id)); };
+
+// ---- 書く ----
+ACT.wikiNew = function() {
+  openSheet('ページを作る', '<p class="muted">ひな形を選ぶと、書き方の見本が入った状態で始まります。</p><div class="wtpllist">' + WIKI_TPL.map(function(t, i) { return '<button type="button" class="wrow" data-act="wikiTpl" data-i="' + i + '"><span class="grow"><b class="blk">' + esc(t.name) + '</b><span class="muted ell blk">' + esc(i ? t.section + '・' + wikiExcerpt(tplText(t.body)) : '何も入っていないページ') + '</span></span></button>'; }).join('') + '</div>');
+};
+ACT.wikiTpl = function(el) { var t = WIKI_TPL[Number(el.dataset.i)] || WIKI_TPL[0]; if (APP.sheets.length) closeSheet(); wikiForm(null, { title: t.title, section: WV.sec || t.section, body: tplText(t.body) }); };
+var WF = null;
+function wikiForm(x, preset) {
+  var v = x || Object.assign({ title: '', section: 'その他', body: '' }, preset || {});
+  WF = { id: x ? x.id : '', original: x ? Object.assign({}, x) : null };
+  var secs = WIKI_SECTIONS.concat(wikiPages().map(wikiSec)).filter(function(s, i, a) { return a.indexOf(s) === i; });
+  openSheet(x ? 'ページを編集' : 'ページを作る', '<form class="form wform" data-submit="wikiSave" id="wikiForm">' +
+    '<label><span>題名</span><input name="title" value="' + esc(v.title) + '" required maxlength="60" placeholder="例: 家事の分担" autocomplete="off"></label>' +
+    '<label><span>分類</span><select name="section">' + options(secs, wikiSec(v)) + '</select></label>' +
+    '<div><div class="row wtools"><span class="lbl grow">本文</span>' + [['## ', '見出し'], ['- ', '箇条書き'], ['[ ] ', 'チェック'], ['項目 | 担当 | メモ\n', '表']].map(function(b) { return '<button type="button" class="btn small" data-act="wikiIns" data-v="' + esc(b[0]) + '">' + b[1] + '</button>'; }).join('') + '</div>' +
+    '<textarea name="body" rows="14" aria-label="本文" placeholder="## 見出し&#10;- 箇条書き&#10;[ ] チェック&#10;家事 | 担当（表は | で区切る）">' + esc(v.body) + '</textarea>' +
+    '<p class="muted hint">「## 」で見出し、「- 」で箇条書き、「[ ] 」でチェック（見るときに押して付け外し）、「|」で区切ると表になります。表の「担当」の列に名前を書くと、人ごとの数を出します。</p></div>' +
+    '<div class="form-foot stick"><button type="button" class="btn" data-act="closeSheet">やめる</button><button type="submit" class="btn primary">保存</button></div></form>', { form: 'wikiForm', save: '保存', onClose: function() { WF = null; } });
+  if (!x) topSheet().querySelector('[name=' + (v.title ? 'body' : 'title') + ']').focus();
+}
+// 書式の印をカーソルの行の頭に入れる（表はその位置に 1 行）
+ACT.wikiIns = function(el) {
+  var ta = el.form.elements.body, s = ta.selectionStart, v = ta.value, mark = el.dataset.v;
+  var head = v.lastIndexOf('\n', s - 1) + 1, ins = mark.indexOf('\n') >= 0 ? (s > head ? '\n' : '') + mark : mark, at = mark.indexOf('\n') >= 0 ? s : head;
+  ta.value = v.slice(0, at) + ins + v.slice(at);
+  ta.focus(); ta.setSelectionRange(s + ins.length, s + ins.length);
+};
+SUBMIT.wikiSave = function(f) {
+  var val = { title: f.elements.title.value.trim().slice(0, 60), section: f.elements.section.value, body: f.elements.body.value.replace(/\s+$/, '') };
+  if (!val.title) { toast('題名を入れてください'); return; }
+  var id = WF && WF.id;
+  if (id) saveEdited('wiki', WF.original, val);
+  else { val.createdAt = nowStamp(); val.pinned = ''; id = store.add('wiki', val); }
+  closeSheet(); renderSoon(); openWiki(id);
+  toast('保存しました');
+};
+
+// ============================================================
+// Mod_Stock : 買い物ボード（冷蔵庫のストックマグネットのデジタル版）。手帖のタブの上に置く
+// 品目はシート「ストック」の 1 行（ふたりが同時に別の札を動かしてもぶつからない）
+// 札を押すと「ある」⇔「買う」。買い物の画面では、買えたものを押すと「ある」に戻る
+// need = '1' で買うもの。needAt = 動かした時刻。changedBy = 動かした人（GAS が入れる）
+// ============================================================
+var STOCK_GROUPS = ['冷蔵', '野菜・果物', '肉・魚', '主食・乾物', '調味料', '飲み物', '日用品', 'その他'];
+var STOCK_COLOR = { '冷蔵': 4, '野菜・果物': 5, '肉・魚': 1, '主食・乾物': 2, '調味料': 3, '飲み物': 6, '日用品': 0, 'その他': 7 };
+var STOCK_START = [
+  ['冷蔵', '牛乳,乳', '卵,卵', 'ヨーグルト,ヨ', '納豆,納', '豆腐,豆', 'バター,バ', 'チーズ,チ'],
+  ['野菜・果物', '玉ねぎ,玉', 'にんじん,人', 'じゃがいも,芋', 'キャベツ,キ', 'ねぎ,葱', 'バナナ,バ'],
+  ['肉・魚', '鶏肉,鶏', '豚肉,豚', 'ひき肉,挽', '魚,魚'],
+  ['主食・乾物', '米,米', 'パン,パ', 'パスタ,パ', '麺,麺'],
+  ['調味料', 'しょうゆ,醤', 'みそ,味', '砂糖,砂', '塩,塩', '油,油', 'マヨネーズ,マ'],
+  ['飲み物', 'お茶,茶', 'コーヒー,珈'],
+  ['日用品', 'ティッシュ,テ', 'トイレットペーパー,ト', '洗剤,洗', 'ゴミ袋,袋', 'ラップ,ラ']
+];
+var SV = { edit: false };
+
+function stockItems() { return store.list('stock'); }
+function stockNeed(x) { return x.need === '1' || x.need === true || x.need === 1; }
+function stockGroup(x) { return x.group || 'その他'; }
+// 分類の順 → 並び → 名前 の順にそろえる
+function stockSort(list) {
+  return list.slice().sort(function(a, b) {
+    var ga = STOCK_GROUPS.indexOf(stockGroup(a)), gb = STOCK_GROUPS.indexOf(stockGroup(b));
+    return (ga < 0 ? 99 : ga) - (gb < 0 ? 99 : gb) || (Number(a.order) || 0) - (Number(b.order) || 0) || String(a.name).localeCompare(String(b.name), 'ja');
+  });
+}
+// [[分類, [品目]]]
+function stockGroups(list) {
+  var out = [];
+  stockSort(list).forEach(function(x) { var g = stockGroup(x), last = out[out.length - 1]; if (last && last[0] === g) last[1].push(x); else out.push([g, [x]]); });
+  return out;
+}
+// 送ったり貼ったりする文（LINE などに）
+function shopText(list, now) {
+  var need = stockSort(list.filter(stockNeed)), d = now || new Date();
+  if (!need.length) return '';
+  return '買うもの（' + (d.getMonth() + 1) + '/' + d.getDate() + '）\n' + need.map(function(x) { return '・' + x.name + (x.memo ? '（' + x.memo + '）' : ''); }).join('\n');
+}
+function stockMark(x) { return String(x.mark || x.name || '・').slice(0, 2); }
+function stockChip(x) {
+  var c = STOCK_COLOR[stockGroup(x)], n = stockNeed(x);
+  return '<button type="button" class="stchip' + (n ? ' need' : '') + '" ' + (SV.edit ? 'data-act="stockEdit"' : 'data-act="stockFlip"') + ' data-id="' + esc(x.id) + '" aria-pressed="' + n + '" aria-label="' + esc(x.name) + (n ? '（買う）' : '（ある）') + '"><i class="cmark pin-' + (c === undefined ? 7 : c) + '">' + esc(stockMark(x)) + '</i><span class="grow"><b>' + esc(x.name) + '</b>' + (x.memo ? '<small>' + esc(x.memo) + '</small>' : '') + '</span>' + (SV.edit ? icon('edit') : '') + '</button>';
+}
+
+// ---- ボード（手帖のタブの「買い物」） ----
+function stockBoard() {
+  var all = stockItems(), have = all.filter(function(x) { return !stockNeed(x); }), need = all.filter(stockNeed);
+  if (!all.length) return '<div class="wfirst"><p>冷蔵庫のストックボードのように、品目の札を「ある」と「買う」に分けて使います。札を押すと反対側へ移ります。</p><div class="wtpls"><button type="button" class="btn primary" data-act="stockStart">定番の品目を入れる</button><button type="button" class="btn" data-act="stockEdit" data-id="">自分で品目を作る</button></div></div>';
+  return '<div class="row sthead"><span class="grow muted">札を押すと「ある」⇔「買う」が入れ替わります</span><button type="button" class="btn small' + (SV.edit ? ' on' : '') + '" data-act="stockEditMode" aria-pressed="' + SV.edit + '">' + icon('edit') + (SV.edit ? '直し終える' : '札を直す') + '</button></div>' +
+    '<div class="stboard"><section class="stcol have"><h3>ある<small>' + have.length + '</small></h3>' + (have.length ? stockGroups(have).map(function(g) { return '<p class="stg">' + esc(g[0]) + '</p>' + g[1].map(stockChip).join(''); }).join('') : '<p class="muted stnone">全部「買う」に入っています</p>') + '</section>' +
+    '<section class="stcol buy"><h3>買う<small>' + need.length + '</small></h3>' + (need.length ? stockSort(need).map(stockChip).join('') : '<p class="muted stnone">買うものはありません</p>') + (need.length ? '<button type="button" class="btn primary stgo" data-act="stockShop">買い物へ</button>' : '') + '</section></div>' +
+    '<div class="row stfoot"><button type="button" class="btn" data-act="stockEdit" data-id="">' + icon('plus') + '品目を足す</button></div>';
+}
+function drawStock() { var b = $('stockBox'); if (b) b.innerHTML = stockBoard(); }
+ACT.stockFlip = function(el) {
+  var x = store.get('stock', el.dataset.id); if (!x) return;
+  var on = !stockNeed(x);
+  store.patch('stock', x.id, { need: on ? '1' : '', needAt: nowStamp() });
+  drawStock();
+};
+ACT.stockEditMode = function() { SV.edit = !SV.edit; drawStock(); };
+ACT.stockStart = function() {
+  STOCK_START.forEach(function(g, gi) { g.slice(1).forEach(function(s, i) { var p = s.split(','); store.add('stock', { name: p[0], mark: p[1], group: g[0], need: '', memo: '', order: i }); }); });
+  drawStock(); toast('定番の品目を入れました。要らない札は「札を直す」から消せます');
+};
+
+// ---- 買い物の画面（買えたものを押すと「ある」に戻る） ----
+ACT.stockShop = function() { openSheet('買い物', '<div id="shopBox">' + shopHtml() + '</div>'); };
+function shopHtml() {
+  var need = stockItems().filter(stockNeed);
+  if (!need.length) return '<p class="muted gempty">買うものはもうありません。</p><div class="form-foot stick"><button type="button" class="btn primary" data-act="closeSheet">閉じる</button></div>';
+  return '<p class="muted">買えたものを押すと「ある」に戻ります。</p>' + stockGroups(need).map(function(g) { return '<h3 class="wgh">' + esc(g[0]) + '<small>' + g[1].length + '</small></h3><div class="wlist">' + g[1].map(function(x) { return '<button type="button" class="strow" data-act="stockGot" data-id="' + esc(x.id) + '"><i class="stck">' + icon('check') + '</i><span class="grow"><b>' + esc(x.name) + '</b>' + (x.memo ? '<small class="muted blk">' + esc(x.memo) + '</small>' : '') + '</span></button>'; }).join('') + '</div>'; }).join('') +
+    '<div class="form-foot stick"><button type="button" class="btn" data-act="stockCopy">文字でコピー</button><button type="button" class="btn primary" data-act="closeSheet">閉じる</button></div>';
+}
+ACT.stockGot = function(el) {
+  var id = el.dataset.id;
+  el.classList.add('got');
+  store.patch('stock', id, { need: '', needAt: nowStamp() });
+  setTimeout(function() { var b = $('shopBox'); if (b) b.innerHTML = shopHtml(); drawStock(); }, 260);
+  toast('「ある」に戻しました', function() { store.patch('stock', id, { need: '1', needAt: nowStamp() }); var b = $('shopBox'); if (b) b.innerHTML = shopHtml(); drawStock(); });
+};
+ACT.stockCopy = function() {
+  var t = shopText(stockItems());
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(function() { toast('コピーしました。LINE などに貼り付けられます'); }, function() { toast('コピーできませんでした'); });
+  else toast('この端末ではコピーできません');
+};
+
+// ---- 品目を足す・直す ----
+var SE = null;
+ACT.stockEdit = function(el) {
+  var x = el.dataset.id ? store.get('stock', el.dataset.id) : null, v = x || { name: '', mark: '', group: STOCK_GROUPS[0], memo: '' };
+  SE = { x: x };
+  openSheet(x ? '品目を直す' : '品目を足す', '<form class="form" data-submit="stockSave" id="stockForm">' +
+    '<div class="two"><label><span>名前</span><input name="name" value="' + esc(v.name) + '" required maxlength="20" placeholder="例: 牛乳" autocomplete="off"></label><label><span>札の印（1〜2 文字）</span><input name="mark" value="' + esc(v.mark || '') + '" maxlength="2" placeholder="例: 乳" autocomplete="off"></label></div>' +
+    '<label><span>売り場</span><select name="group">' + options(STOCK_GROUPS, stockGroup(v)) + '</select></label>' +
+    '<label><span>ひとこと（数・銘柄など）</span><input name="memo" value="' + esc(v.memo || '') + '" maxlength="30" placeholder="例: 2 本・いつもの" autocomplete="off"></label>' +
+    '<div class="form-foot stick">' + (x ? '<button type="button" class="btn danger" data-act="stockDel">消す</button>' : '') + '<button type="button" class="btn" data-act="closeSheet">やめる</button><button type="submit" class="btn primary">保存</button></div></form>', { form: 'stockForm', save: '保存', focus: x ? '' : '[name=name]' });
+};
+SUBMIT.stockSave = function(f) {
+  var e = f.elements, val = { name: e.name.value.trim().slice(0, 20), mark: e.mark.value.trim().slice(0, 2), group: e.group.value, memo: e.memo.value.trim().slice(0, 30) };
+  if (!val.name) { toast('名前を入れてください'); return; }
+  if (!SE.x && stockItems().some(function(x) { return x.name === val.name; })) { toast('同じ名前の品目があります'); return; }
+  if (SE.x) saveEdited('stock', SE.x, val); else { val.need = ''; store.add('stock', val); }
+  closeSheet(); drawStock(); toast('保存しました');
+};
+ACT.stockDel = function() { var x = SE.x; closeSheet(); trashItem('stock', x.id, '品目'); drawStock(); };
+
+// ============================================================
 // Mod_Misc : 記録＋・横断検索・設定・接続・共有メニュー
 // ============================================================
 
@@ -3714,13 +3999,13 @@ INPUT.gq = function(el) {
 };
 
 // ---- 設定 ----
-var TYPE_LABEL = { log: 'ログ', goal: '目標', holiday: '連休', wish: '気になる', bucket: 'やりたいこと', memo: 'メモ', body: '体調', habit: '習慣', hlog: '習慣の記録', reward: 'ご褒美', col: 'おでかけ' };
+var TYPE_LABEL = { log: 'ログ', goal: '目標', holiday: '連休', wish: '気になる', bucket: 'やりたいこと', memo: 'メモ', body: '体調', habit: '習慣', hlog: '習慣の記録', reward: 'ご褒美', wiki: '手帖', stock: '買い物の品目', col: 'おでかけ' };
 function opLabel(op) { var s = op.set || {}, cur = op.id && store.get(op.type, op.id); return (TYPE_LABEL[op.type] || '写真の整理') + '：' + (s.title || s.name || (cur && (cur.title || cur.name)) || (op.arg && op.arg.key) || op.id || ''); }
 ACT.settings = function() {
   var st = store.st, pend = Object.keys(pendingPhotos).reduce(function(n, k) { return n + pendingPhotos[k].length; }, 0) - failedPhotos.length, tr = TYPES.reduce(function(n, t) { return n + store.trashed(t).length; }, 0);
   openSheet('設定', '<div class="card"><div class="row between"><b>' + (lsGet(KEY_TOKEN) ? (authRejected ? 'トークンが一致しません' : '接続済み' + (myName() ? '（' + esc(dispName(myName())) + '）' : '')) : '未接続') + '</b><button type="button" class="btn small" data-act="connect">接続トークン</button></div><p class="muted">最終同期 ' + esc(st.server.syncedAt || '-') + '・未送信 ' + st.queue.length + ' 件・未送信の写真 ' + pend + ' 枚</p><button type="button" class="btn small" data-act="sync">今すぐ同期</button></div>' +
     (st.failed.length || failedPhotos.length ? '<div class="card"><b>送信できなかったもの</b><p class="muted">内容はこの端末に残っています。</p>' + st.failed.map(function(op) { return '<div class="item" style="flex-wrap:wrap"><div class="grow"><div class="ell">' + esc(opLabel(op)) + '</div><div class="muted">' + esc(op.error) + '</div><details><summary class="muted">内容</summary><div class="text">' + esc(Object.keys(op.set || {}).map(function(k) { return op.set[k] ? k + ': ' + op.set[k] : ''; }).filter(Boolean).join('\n')) + '</div></details></div><button type="button" class="btn small" data-act="failRetry" data-id="' + esc(op.qid) + '">再送</button><button type="button" class="btn small danger" data-act="failDrop" data-id="' + esc(op.qid) + '">破棄</button></div>'; }).join('') + failedPhotos.map(function(p) { return '<div class="item"><div class="thumb">' + photoTag({ id: p.id }, 'thumb') + '</div><div class="grow muted">写真：' + esc(p.error) + '</div><button type="button" class="btn small" data-act="phRetry" data-id="' + esc(p.id) + '">再送</button><button type="button" class="btn small danger" data-act="phDrop" data-id="' + esc(p.id) + '">破棄</button></div>'; }).join('') + '</div>' : '') +
-    '<div class="card"><label><span class="lbl">起動したときの画面</span><select data-change="startTab">' + options([['log', 'ログ'], ['plan', 'プラン'], ['memo', 'メモ'], ['body', 'からだ']].concat(FEATURES.out ? [['out', 'おでかけ']] : []), FEATURES[prefs().start] === false ? 'log' : prefs().start || 'log') + '</select></label><label><span class="lbl">記録ボタンの位置</span><select data-change="fabSide">' + options([['right', '右下'], ['left', '左下（左手で押しやすい）']], prefs().fab === 'left' ? 'left' : 'right') + '</select></label><label><span class="lbl">文字の大きさ（この端末）</span><select data-change="fontSize">' + options(FONT_SIZES.map(function(f) { return [f[0], f[1]]; }), fontKey()) + '</select></label></div>' +
+    '<div class="card"><label><span class="lbl">起動したときの画面</span><select data-change="startTab">' + options([['log', 'ログ'], ['plan', 'プラン'], ['memo', 'メモ'], ['body', 'からだ'], ['wiki', '手帖']].concat(FEATURES.out ? [['out', 'おでかけ']] : []), FEATURES[prefs().start] === false ? 'log' : prefs().start || 'log') + '</select></label><label><span class="lbl">記録ボタンの位置</span><select data-change="fabSide">' + options([['right', '右下'], ['left', '左下（左手で押しやすい）']], prefs().fab === 'left' ? 'left' : 'right') + '</select></label><label><span class="lbl">文字の大きさ（この端末）</span><select data-change="fontSize">' + options(FONT_SIZES.map(function(f) { return [f[0], f[1]]; }), fontKey()) + '</select></label></div>' +
     '<button type="button" class="btn more" data-act="peopleSettings">ふたりの名前とアイコン</button><button type="button" class="btn more" data-act="catSettings">分類と評価の設定</button><button type="button" class="btn more" data-act="trashBox">ゴミ箱（' + tr + '）</button>' + (FEATURES.out ? '<button type="button" class="btn more" data-act="handover">旧アプリのデータを取り込む</button>' : '') + '<p class="muted">版 ' + esc(window.APP_VERSION || 'preview') + '</p>');
 };
 function reopenSettings() { closeSheet(); ACT.settings(); }
