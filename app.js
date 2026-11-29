@@ -128,6 +128,7 @@ var ICONS = {
   log: 'M5 4h14v16H5zM8 8h8M8 12h8M8 16h5', plan: 'M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.700 19.4l1.200-6L3.400 9.300l6-.7z', memo: 'M6 3h9l4 4v14H6zM14 3v5h5', out: 'M12 21s7-6.500 7-12a7 7 0 10-14 0c0 5.500 7 12 7 12zM12 11.500a2.500 2.500 0 100-5 2.500 2.500 0 000 5z',
   plus: 'M12 5v14M5 12h14', search: 'M11 18a7 7 0 100-14 7 7 0 000 14zM16 16l5 5', gear: 'M4 7h9M19 7h1M4 17h1M11 17h9M16 9.500a2.500 2.500 0 100-5 2.500 2.500 0 000 5zM8 19.500a2.500 2.500 0 100-5 2.500 2.500 0 000 5z',
   flag: 'M6 21V4h11l-2 4 2 4H6',
+  body: 'M3 12h4l2.500-5 4 10 2.500-5H21',
   reply: 'M4 5h16v11H10l-5 4v-4H4z', more: 'M5.5 12h.01M12 12h.01M18.5 12h.01', hash: 'M10 4L8 20M16 4l-2 16M5 9h15M4 15h15',
   close: 'M6 6l12 12M18 6L6 18', down: 'M6 9l6 6 6-6', up: 'M6 15l6-6 6 6', edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', map: 'M9 4L3 6.500v13.500l6-2.500 6 2.500 6-2.500V4l-6 2.500zM9 4v13.500M15 6.500V20', heart: 'M12 20s-7.500-4.600-9-9.500C2 7 4.500 4.500 7.500 4.500c2 0 3.500 1.200 4.500 2.700 1-1.500 2.500-2.700 4.500-2.700 3 0 5.500 2.500 4.500 6C19.500 15.400 12 20 12 20z', check: 'M5 12.500l4.500 4.500L19 7.500', pin: 'M9 3h6l-1 6 4 4H6l4-4zM12 13v8', clock: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l3.500 2', left: 'M15 5l-7 7 7 7', right: 'M9 5l7 7-7 7', camera: 'M4 8h4l1.500-3h5L16 8h4v11H4zM12 16.500a3.500 3.500 0 100-7 3.500 3.500 0 000 7z'
 };
@@ -146,8 +147,8 @@ function sharedParts(info) {
 // ============================================================
 // Core_State : 端末の控え・送信待ち・取得内容の重ね合わせ（画面に依存しない。テストから直接動かす）
 // ============================================================
-var TYPES = ['log', 'goal', 'holiday', 'wish', 'bucket', 'memo'];
-var SAVE_FN = { log: 'saveLog', memo: 'saveMemo', goal: 'savePlan', holiday: 'savePlan', wish: 'savePlan', bucket: 'savePlan' };
+var TYPES = ['log', 'goal', 'holiday', 'wish', 'bucket', 'memo', 'body', 'habit', 'hlog', 'reward'];
+var SAVE_FN = { log: 'saveLog', memo: 'saveMemo', goal: 'savePlan', holiday: 'savePlan', wish: 'savePlan', bucket: 'savePlan', body: 'saveBody', habit: 'saveHabit', hlog: 'saveHabitLog', reward: 'saveReward' };
 var MAX_TRIES = 6;
 
 function emptyServer() {
@@ -695,6 +696,95 @@ function autoPlans(from, n, opt, yearly) {
     });
   });
   return out.sort(function(p, q) { return p.startDate < q.startDate ? -1 : p.startDate > q.startDate ? 1 : 0; });
+}
+
+// ============================================================
+// Data_Habit : 習慣とご褒美の数え方（保存しない。シートには記録だけを置き、ここで数える）
+// ============================================================
+// 日付は 'yyyy-MM-dd'。人は '1' / '2'、ふたりの習慣は 'both'（どちらかが付ければ済み）
+// 体調の項目（相手に見せない設定はまとまりごと）
+var BODY_ITEMS = [['weight', '体重'], ['bp', '血圧・脈拍'], ['temp', '基礎体温'], ['period', '生理日'], ['cond', '睡眠・調子・ひとこと']];
+var BODY_LINKS = [['', 'なし'], ['weight', '体重を記録した日'], ['bp', '血圧を記録した日'], ['temp', '基礎体温を記録した日']];
+var BODY_LINK_FIELD = { weight: 'weight', bp: 'bpHigh', temp: 'temp' };
+
+// 記録の索引: { hl: {ID: 行}, body: {'日付_人': 行} }
+function habitIndex(hlogs, bodies) {
+  var ix = { hl: {}, body: {} };
+  (hlogs || []).forEach(function(r) { if (!r.deletedAt) ix.hl[r.id] = r; });
+  (bodies || []).forEach(function(r) { if (!r.deletedAt) ix.body[String(r.date).slice(0, 10) + '_' + r.who] = r; });
+  return ix;
+}
+function hlogId(habitId, key, who) { return 'hlog_' + habitId + '_' + key + '_' + who; }
+function bodyId(key, who) { return 'body_' + key + '_' + who; }
+
+function habitActive(h, key) { return h.state !== '終了' && (!h.start || key >= String(h.start).slice(0, 10)) && (!h.end || key <= String(h.end).slice(0, 10)); }
+// その日にやる予定か（曜日指定のときだけ休みの日がある）
+function habitScheduled(h, d) {
+  if (h.freq !== 'days') return true;
+  var days = String(h.days || '').split(',').filter(String);
+  return !days.length || days.indexOf(String(d.getDay())) >= 0;
+}
+// その人がその日に済ませたか
+function habitDone(h, key, who, ix) {
+  if (who === 'both') return habitDone(h, key, '1', ix) || habitDone(h, key, '2', ix);
+  var r = ix.hl[hlogId(h.id, key, who)], f = BODY_LINK_FIELD[h.link], b = f && ix.body[key + '_' + who];
+  if (b && b[f] !== null && b[f] !== undefined && b[f] !== '') return true;
+  if (!r) return false;
+  return h.kind === 'num' ? Number(r.value) >= (Number(h.target) || 1) : r.done === 'true';
+}
+function weekStart(d) { return calAdd(d, -((d.getDay() + 6) % 7)); }
+function weekCount(h, monday, who, ix, floor, until) {
+  var n = 0;
+  for (var i = 0; i < 7; i++) { var k = calKey(calAdd(monday, i)); if (k >= floor && k <= until && habitDone(h, k, who, ix)) n++; }
+  return n;
+}
+// 続いている数。毎日・曜日指定は日数（今日がまだなら昨日から数える。休みの曜日は途切れさせない）、週 N 回は週の数
+function habitStreak(h, who, today, ix, floor) {
+  var t = calKey(today), lo = [floor || '', h.start ? String(h.start).slice(0, 10) : ''].sort().pop(), n = 0, d = today, i;
+  if (h.freq === 'week') {
+    var need = Number(h.perWeek) || 1, w = weekStart(today);
+    if (weekCount(h, w, who, ix, lo, t) >= need) n++;
+    for (w = calAdd(w, -7), i = 0; i < 260 && calKey(calAdd(w, 6)) >= lo; w = calAdd(w, -7), i++) {
+      if (weekCount(h, w, who, ix, lo, t) >= need) n++; else break;
+    }
+    return n;
+  }
+  if (habitScheduled(h, d) && !habitDone(h, t, who, ix)) d = calAdd(d, -1);
+  for (i = 0; i < 1000; i++, d = calAdd(d, -1)) {
+    var k = calKey(d);
+    if (lo && k < lo) break;
+    if (!habitScheduled(h, d)) continue;
+    if (habitDone(h, k, who, ix)) n++; else break;
+  }
+  return n;
+}
+// 期間の中で済ませた日の数
+function habitCount(h, who, from, to, ix) {
+  var n = 0, d = calDay(from), end = calDay(to);
+  for (var i = 0; d <= end && i < 1000; i++, d = calAdd(d, 1)) if (habitDone(h, calKey(d), who, ix)) n++;
+  return n;
+}
+// 今週済ませた回数（週 N 回の表示用）
+function habitWeek(h, who, today, ix) { return weekCount(h, weekStart(today), who, ix, '', calKey(today)); }
+
+// ご褒美の進み具合。だれの × 対象の習慣 ごとに数え、いちばん少ないものを進み具合にする
+// 繰り返すご褒美は、前にもらった日の翌日から数え直す
+function rewardProgress(r, habits, ix, today) {
+  var t = calKey(today), floor = r.from ? String(r.from).slice(0, 10) : '', got = String(r.receivedAt || '').slice(0, 10);
+  if (got && r.repeat) { var next = calKey(calAdd(calDay(got), 1)); if (next > floor) floor = next; }
+  var to = r.to && String(r.to).slice(0, 10) < t ? String(r.to).slice(0, 10) : t, ids = String(r.habits || '').split(',').filter(String), pairs = [];
+  ids.forEach(function(id) {
+    var h = habits.filter(function(x) { return x.id === id; })[0];
+    if (!h) return;
+    var whos = h.owner === 'both' ? ['both'] : r.scope === 'both' ? [h.owner || '1'] : [r.scope || h.owner || '1'];
+    if (r.scope === 'both' && h.owner === 'both') whos = ['both'];
+    whos.forEach(function(w) {
+      var v = r.cond === 'count' ? (floor && floor > to ? 0 : habitCount(h, w, floor || String(h.start || to).slice(0, 10), to, ix)) : habitStreak(h, w, calDay(to), ix, floor);
+      pairs.push({ habit: h, who: w, value: v });
+    });
+  });
+  var need = Number(r.need) || 1, value = pairs.length ? Math.min.apply(null, pairs.map(function(p) { return p.value; })) : 0;
+  return { value: value, need: need, done: !!pairs.length && value >= need, received: r.state === 'もらった', pairs: pairs, unit: r.cond === 'count' ? '回' : pairs.some(function(p) { return p.habit.freq === 'week'; }) ? '週' : '日' };
 }
 
 // extract_data.mjs が生成。名所
@@ -1477,11 +1567,11 @@ ACT.planSub = function(el) { PV.sub = el.dataset.v; RENDER.plan(); };
 INPUT.planF = function(el) { PV[el.dataset.k] = el.value; RENDER.plan(); };
 
 function goalYm(s) { var m = normDate(s).match(/^(\d{4})(?:-(\d{1,2}))?/); return m ? m[1] + (m[2] ? '-' + pad2(m[2]) : '') : ''; }
+// 目標は書いて残す場所（チェックは付けない。押すと編集）
 function goalRows(l, empty) {
-  return '<div class="card list">' + (l.map(function(g) {
-    var d = isDone(g.status);
-    return '<div class="item"><button type="button" class="ck ' + (d ? 'on' : '') + '" data-act="goalDone" data-id="' + esc(g.id) + '" aria-label="達成" aria-pressed="' + d + '">' + icon('check') + '</button><div class="grow tap" data-act="goalEdit" data-id="' + esc(g.id) + '"><div class="' + (d ? 'done-t' : '') + '">' + esc(g.title) + '</div>' + (g.memo ? '<div class="muted ell">' + esc(g.memo) + '</div>' : '') + '</div><span class="pill">' + esc(g.owner) + '</span></div>';
-  }).join('') || '<p class="muted" style="padding:10px 0">' + empty + '</p>') + '</div>';
+  return l.length ? '<div class="hlist">' + l.map(function(g) {
+    return '<div class="hrow tap goal" data-act="goalEdit" data-id="' + esc(g.id) + '"><div class="grow"><div class="ell"><b>' + esc(g.title) + '</b></div>' + (g.memo ? '<div class="muted ell">' + esc(g.memo) + '</div>' : '') + '</div><span class="muted">' + esc(g.owner || '') + '</span></div>';
+  }).join('') + '</div>' : '<p class="muted gempty">' + empty + '</p>';
 }
 function planDash() {
   var d = PV.date, cur = ym(d), y = cur.slice(0, 4), goals = store.list('goal');
@@ -1491,9 +1581,9 @@ function planDash() {
   var hl = holidayLists();
   return '<div class="section"><button type="button" class="icon-btn" data-act="planMonth" data-v="-1" aria-label="前の月">' + icon('left') + '</button><h2>' + d.getFullYear() + '年' + (d.getMonth() + 1) + '月</h2><button type="button" class="icon-btn" data-act="planMonth" data-v="1" aria-label="次の月">' + icon('right') + '</button></div>' +
     '<div class="card kpi"><div><b>' + logs.length + '</b><span class="muted">記録</span></div><div><b>' + (rated.length ? (rated.reduce(function(s, l) { return s + l.rating; }, 0) / rated.length).toFixed(1) : '-') + '</b><span class="muted">平均評価</span></div><div><b class="ell">' + esc(top) + '</b><span class="muted">いちばん多い</span></div></div>' +
-    '<div class="section"><h3>今月の目標</h3><button type="button" class="btn small" data-act="goalAdd" data-v="月間">追加</button></div>' + goalRows(goals.filter(function(g) { return g.periodType !== '年間' && goalYm(g.targetYm) === cur; }), 'この月の目標はまだありません') +
-    '<div class="section"><h3>' + y + '年の目標</h3><button type="button" class="btn small" data-act="goalAdd" data-v="年間">追加</button></div>' + goalRows(goals.filter(function(g) { return g.periodType === '年間' && goalYm(g.targetYm).slice(0, 4) === y; }), '年間の目標はまだありません') +
-    '<div class="section"><h3>連休・長期休み</h3><span class="row"><button type="button" class="btn small" data-act="autoSet">自動表示</button><button type="button" class="btn small" data-act="holEdit">追加</button></span></div>' +
+    '<div class="section"><h3>今月の目標</h3><button type="button" class="sadd" data-act="goalAdd" data-v="月間">' + icon('plus') + '追加</button></div>' + goalRows(goals.filter(function(g) { return g.periodType !== '年間' && goalYm(g.targetYm) === cur; }), 'この月の目標はまだありません') +
+    '<div class="section"><h3>' + y + '年の目標</h3><button type="button" class="sadd" data-act="goalAdd" data-v="年間">' + icon('plus') + '追加</button></div>' + goalRows(goals.filter(function(g) { return g.periodType === '年間' && goalYm(g.targetYm).slice(0, 4) === y; }), '年間の目標はまだありません') +
+    '<div class="section"><h3>連休・長期休み</h3><span class="row"><button type="button" class="sadd" data-act="autoSet">' + icon('gear') + '自動表示</button><button type="button" class="sadd" data-act="holEdit">' + icon('plus') + '追加</button></span></div>' +
     (hl.up.length ? '<div class="hlist">' + hl.up.map(holRow).join('') + '</div>' : '<p class="muted">これからの予定はありません</p>') +
     (hl.past.length ? '<details><summary class="muted">過去の連休 ' + hl.past.length + ' 件</summary><div class="hlist">' + hl.past.map(holRow).join('') + '</div></details>' : '');
 }
@@ -1537,18 +1627,16 @@ ACT.autoSet = function() {
 };
 INPUT.autoKind = function(el) { var p = prefs().auto || {}; p[el.dataset.k] = el.checked; setPref('auto', p); if (APP.tab === 'plan') RENDER.plan(); };
 ACT.planMonth = function(el) { PV.date = new Date(PV.date.getFullYear(), PV.date.getMonth() + Number(el.dataset.v), 1); RENDER.plan(); };
-ACT.goalDone = function(el) { var g = store.get('goal', el.dataset.id), d = !isDone(g.status); store.patch('goal', g.id, { status: d ? '達成' : '未達成', progress: d ? 100 : 0 }); };
 function goalForm(g, period) {
   var fields = [
     { k: 'title', label: '目標', required: true }, { k: 'periodType', label: '期間', type: 'select', options: ['月間', '年間'], half: true }, { k: 'targetYm', label: '対象（2026-11 / 2026）', half: true, required: true },
     { k: 'owner', label: '担当', type: 'select', options: ['ふたり共通'].concat(names()), half: true }, { k: 'category', label: 'カテゴリ', type: 'select', options: GOAL_CATS, half: true },
-    { k: 'status', label: '状態', type: 'select', options: ['未達成', '達成'], half: true }, { k: 'memo', label: 'メモ', type: 'textarea' }];
+    { k: 'memo', label: 'メモ（中身・やり方）', type: 'textarea' }];
   var v = g || { periodType: period, targetYm: period === '年間' ? ym(PV.date).slice(0, 4) : ym(PV.date), owner: 'ふたり共通', category: GOAL_CATS[0], status: '未達成' };
   openForm({ title: g ? '目標を編集' : period + '目標を追加', fields: fields, values: v, onDelete: g ? function() { trashItem('goal', g.id, '目標'); } : null, onSave: function(val) {
     val.targetYm = goalYm(val.targetYm);
     if (val.periodType === '年間') val.targetYm = val.targetYm.slice(0, 4);
     else if (val.targetYm.length < 7) { toast('対象は 2026-11 の形で入力してください'); return false; }
-    if (!g || isDone(val.status) !== isDone(g.status)) val.progress = isDone(val.status) ? 100 : 0;
     if (g) saveEdited('goal', g, val); else store.add('goal', val);
   } });
 }
@@ -1574,7 +1662,7 @@ function planBucket() {
     if (PV.bSort === 'when') r = (when.indexOf(a.when || '') + 1 || 99) % 99 - (when.indexOf(b.when || '') + 1 || 99) % 99 || String(a.when).localeCompare(String(b.when), 'ja');
     return r || (a.num || 999) - (b.num || 999);
   });
-  return '<div class="card"><div class="row between"><b>' + done + ' / ' + all.length + ' 達成</b><button type="button" class="btn small" data-act="bucketEdit">追加</button></div><div class="bar" style="margin-top:8px"><i style="width:' + (all.length ? Math.round(done / all.length * 100) : 0) + '%"></i></div></div><div class="filters"><select data-change="planF" data-k="bSort" aria-label="並べ替え">' + options([['num', '番号順'], ['category', 'カテゴリ別'], ['when', '時期順']], PV.bSort) + '</select><select data-change="planF" data-k="bCat" aria-label="カテゴリ">' + options([['', '全カテゴリ']].concat(BUCKET_CATS), PV.bCat) + '</select><select data-change="planF" data-k="bStatus" aria-label="状態">' + options([['all', 'すべて'], ['active', '未達成'], ['done', '達成済']], PV.bStatus) + '</select></div>' +
+  return '<div class="card"><div class="row between"><b>' + done + ' / ' + all.length + ' 達成</b><button type="button" class="sadd" data-act="bucketEdit">' + icon('plus') + '追加</button></div><div class="bar" style="margin-top:8px"><i style="width:' + (all.length ? Math.round(done / all.length * 100) : 0) + '%"></i></div></div><div class="filters"><select data-change="planF" data-k="bSort" aria-label="並べ替え">' + options([['num', '番号順'], ['category', 'カテゴリ別'], ['when', '時期順']], PV.bSort) + '</select><select data-change="planF" data-k="bCat" aria-label="カテゴリ">' + options([['', '全カテゴリ']].concat(BUCKET_CATS), PV.bCat) + '</select><select data-change="planF" data-k="bStatus" aria-label="状態">' + options([['all', 'すべて'], ['active', '未達成'], ['done', '達成済']], PV.bStatus) + '</select></div>' +
     (l.length ? '<div class="card list">' + l.map(function(b) {
       var d = isDone(b.status);
       return '<div class="item" style="flex-wrap:wrap"><button type="button" class="ck ' + (d ? 'on' : '') + '" data-act="bucketDone" data-id="' + esc(b.id) + '" aria-label="達成" aria-pressed="' + d + '">' + icon('check') + '</button><div class="grow tap" data-act="bucketEdit" data-id="' + esc(b.id) + '"><div class="' + (d ? 'done-t' : '') + '"><span class="muted">' + esc(b.num || '') + '</span> ' + esc(b.title) + '</div><div class="muted">' + [b.category, b.when, d && b.doneDate ? '達成 ' + b.doneDate : ''].filter(Boolean).map(esc).join('・') + '</div></div><div class="row">' + pairLikes('bucket', b) + '</div></div>';
@@ -1877,6 +1965,241 @@ function fillMeta(f, el, quiet) {
     if (!r.title && !quiet) toast('題名が見つかりません');
   }).catch(function(e) { if (!quiet) toast(e.message); }).then(function() { if (el) el.disabled = false; title.placeholder = ph; });
 }
+
+// ============================================================
+// Mod_Body : からだ（体調の記録・習慣のチェック・ご褒美）
+// 体調と習慣の記録は自分の行だけを書く（ID は 日付＋人 で決まるので、2 台から付けても重ならない）
+// ============================================================
+var BV = { sub: 'today', date: null };
+
+function bodyMe() { var me = store.st.server.me; return me ? String(me.n) : ''; }
+function bodyOther() { var me = bodyMe(); return me ? String(3 - Number(me)) : ''; }
+function whoName(w) { return w === 'both' ? 'ふたり' : names()[Number(w) - 1] || ''; }
+// 体調の項目の設定（人ごと）。記録する on と、相手に見せる share
+function bodyCfg(who) {
+  var c = (store.st.server.settings['body_' + who] || {}).items || {}, out = {};
+  BODY_ITEMS.forEach(function(it) { var x = c[it[0]] || {}; out[it[0]] = { on: x.on !== false, share: x.share !== false }; });
+  return out;
+}
+function bodyKey() { return calKey(BV.date || new Date()); }
+function bodyRow(key, who) { return store.get('body', bodyId(key, who)); }
+// その日より前の、いちばん新しい値（入力欄に薄く出す）
+function bodyLast(field, key, who) {
+  var l = store.list('body').filter(function(r) { return r.who === who && String(r.date) < key && r[field] !== null && r[field] !== undefined && r[field] !== ''; });
+  l.sort(function(a, b) { return String(b.date).localeCompare(String(a.date)); });
+  return l[0] ? l[0][field] : '';
+}
+function habitIx() { return habitIndex(store.list('hlog'), store.list('body')); }
+
+RENDER.body = function() {
+  if (!BV.date) BV.date = new Date();
+  $('main').innerHTML = '<div class="seg">' + [['today', 'きょう'], ['goals', '目標とご褒美']].map(function(t) { return '<button type="button" class="' + (BV.sub === t[0] ? 'on' : '') + '" data-act="bodySub" data-v="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '<button type="button" class="sadd bset" data-act="bodySet">' + icon('gear') + '項目</button></div><div id="bodyBox"></div>';
+  $('bodyBox').innerHTML = BV.sub === 'today' ? bodyToday() : bodyGoals();
+  rewardNotice();
+};
+ACT.bodySub = function(el) { BV.sub = el.dataset.v; RENDER.body(); };
+ACT.bodyDay = function(el) { var n = Number(el.dataset.v); BV.date = n ? calAdd(BV.date, n) : new Date(); if (calKey(BV.date) > calKey(new Date())) BV.date = new Date(); RENDER.body(); };
+
+// ---- きょう ----
+function bodyToday() {
+  var key = bodyKey(), d = calDay(key), isToday = key === calKey(new Date()), me = bodyMe();
+  var head = '<div class="section bday"><button type="button" class="icon-btn" data-act="bodyDay" data-v="-1" aria-label="前の日">' + icon('left') + '</button><h2>' + (d.getMonth() + 1) + '/' + d.getDate() + '（' + '日月火水木金土'[d.getDay()] + '）' + (isToday ? '<small>きょう</small>' : '') + '</h2>' + (isToday ? '<span class="icon-btn"></span>' : '<button type="button" class="icon-btn" data-act="bodyDay" data-v="1" aria-label="次の日">' + icon('right') + '</button>') + '</div>';
+  if (!me) return head + '<p class="empty">接続すると、体調と習慣を記録できます</p>';
+  return head + '<div class="section"><h3>体調</h3></div>' + bodyForm(key, me) + bodyOtherLine(key) +
+    '<div class="section"><h3>習慣</h3><button type="button" class="sadd" data-act="habitAdd">' + icon('plus') + '追加</button></div>' + habitToday(key) +
+    '<div class="section"><h3>ご褒美</h3><button type="button" class="sadd" data-act="bodySub" data-v="goals">すべて' + icon('right') + '</button></div>' + rewardList(3);
+}
+function bodyNum(f, key, me, r, unit, step, label) {
+  var v = r && r[f] !== null && r[f] !== undefined ? r[f] : '', last = bodyLast(f, key, me);
+  return '<label class="bnum"><span>' + label + '</span><span class="bin"><input type="number" inputmode="decimal" step="' + step + '" value="' + esc(v) + '" placeholder="' + esc(last) + '" data-change="bodyField" data-f="' + f + '" aria-label="' + label + '"><small>' + unit + '</small></span></label>';
+}
+function bodyForm(key, me) {
+  var c = bodyCfg(me), r = bodyRow(key, me), h = '';
+  if (c.weight.on) h += bodyNum('weight', key, me, r, 'kg', '0.1', '体重');
+  if (c.bp.on) h += bodyNum('bpHigh', key, me, r, '', '1', '血圧 上') + bodyNum('bpLow', key, me, r, '', '1', '下') + bodyNum('pulse', key, me, r, '/分', '1', '脈拍');
+  if (c.temp.on) h += bodyNum('temp', key, me, r, '℃', '0.01', '基礎体温');
+  if (c.cond.on) h += bodyNum('sleep', key, me, r, '時間', '0.5', '睡眠');
+  var mood = r && r.mood ? Number(r.mood) : 0, per = r && r.period;
+  var extra = (c.cond.on ? '<div class="bmood"><span>調子</span><span class="dots">' + [1, 2, 3, 4, 5].map(function(n) { return '<button type="button" class="' + (n === mood ? 'on' : '') + '" data-act="bodyMood" data-v="' + n + '" aria-pressed="' + (n === mood) + '">' + n + '</button>'; }).join('') + '</span></div>' : '') +
+    (c.period.on ? '<button type="button" class="chip bper' + (per ? ' on' : '') + '" data-act="bodyPeriod" aria-pressed="' + !!per + '">生理' + (per ? 'あり' : '') + '</button>' : '') +
+    (c.cond.on ? '<input class="bnote" value="' + esc(r && r.note || '') + '" placeholder="ひとこと（任意）" data-change="bodyField" data-f="note" aria-label="ひとこと">' : '');
+  return h || extra ? '<div class="bform"><div class="bgrid">' + h + '</div>' + extra + '</div>' : '<p class="muted">記録する項目がありません。右上の「項目」から選べます</p>';
+}
+// 相手のその日の体調（相手が見せている項目だけ。届かない項目はサーバーが空にしている）
+function bodyOtherLine(key) {
+  var o = bodyOther(), r = bodyRow(key, o), c = bodyCfg(o), parts = [];
+  if (r) {
+    if (c.weight.on && r.weight) parts.push(r.weight + 'kg');
+    if (c.bp.on && r.bpHigh) parts.push('血圧 ' + r.bpHigh + '/' + (r.bpLow || '-') + (r.pulse ? '・脈 ' + r.pulse : ''));
+    if (c.temp.on && r.temp) parts.push(r.temp + '℃');
+    if (c.period.on && r.period) parts.push('生理');
+    if (c.cond.on && r.sleep) parts.push('睡眠 ' + r.sleep + 'h');
+    if (c.cond.on && r.mood) parts.push('調子 ' + r.mood);
+    if (c.cond.on && r.note) parts.push(r.note);
+  }
+  return '<div class="bother">' + ava(names()[Number(o) - 1]) + '<span class="grow ell">' + esc(parts.join('・') || 'まだ記録がありません') + '</span></div>';
+}
+// 変えた項目だけを送る。その日の行がなければ作る
+function bodySave(set) {
+  var me = bodyMe(), key = bodyKey(), id = bodyId(key, me);
+  if (!me) return;
+  if (store.get('body', id)) store.patch('body', id, set);
+  else store.add('body', Object.assign({ date: key, who: me, author: myName() }, set), id);
+}
+INPUT.bodyField = function(el) {
+  var f = el.dataset.f, v = el.value.trim();
+  if (f !== 'note') { v = v === '' ? null : Number(v); if (v !== null && (isNaN(v) || v < 0 || v > 400)) { toast('数字を確かめてください'); return; } }
+  bodySave((function() { var o = {}; o[f] = v; return o; })());
+};
+ACT.bodyMood = function(el) { var r = bodyRow(bodyKey(), bodyMe()), v = Number(el.dataset.v); bodySave({ mood: r && Number(r.mood) === v ? null : v }); RENDER.body(); };
+ACT.bodyPeriod = function() { var r = bodyRow(bodyKey(), bodyMe()); bodySave({ period: r && r.period ? '' : 'あり' }); RENDER.body(); };
+
+// ---- 習慣のチェック ----
+function habitsOn(key) { return store.list('habit').filter(function(h) { return habitActive(h, key); }); }
+function habitToday(key) {
+  var d = calDay(key), ix = habitIx(), me = bodyMe(), today = calDay(key);
+  var l = habitsOn(key).filter(function(h) { return habitScheduled(h, d) || h.freq === 'week'; });
+  if (!l.length) return '<p class="muted gempty">まだ習慣がありません。「追加」から、続けたいことを書いてください</p>';
+  l.sort(function(a, b) { return (b.owner === me || b.owner === 'both') - (a.owner === me || a.owner === 'both'); });
+  return '<div class="hlist">' + l.map(function(h) {
+    var mineToo = h.owner === me || h.owner === 'both', who = h.owner === 'both' ? 'both' : h.owner, done = habitDone(h, key, who, ix), myDone = habitDone(h, key, me, ix);
+    var st = habitStreak(h, who, today, ix), unit = h.freq === 'week' ? '週' : '日';
+    var sub = [h.owner === 'both' ? 'ふたりで' + (done && !myDone ? '（' + whoName(bodyOther()) + 'が済み）' : '') : h.owner !== me ? whoName(h.owner) : '', h.freq === 'week' ? '今週 ' + habitWeek(h, who, today, ix) + '/' + (h.perWeek || 1) : '', h.link ? BODY_LINKS.filter(function(x) { return x[0] === h.link; })[0][1] + 'に自動' : ''].filter(Boolean).join('・');
+    var ctl = !mineToo ? '<span class="ck ro' + (done ? ' on' : '') + '">' + icon('check') + '</span>'
+      : h.kind === 'num' ? '<span class="hnum"><input type="number" inputmode="decimal" value="' + esc((ix.hl[hlogId(h.id, key, me)] || {}).value || '') + '" data-change="habitVal" data-id="' + esc(h.id) + '" aria-label="' + esc(h.name) + '"><small>' + esc(h.unit || '') + '</small></span>'
+      : '<button type="button" class="ck' + (done ? ' on' : '') + '" data-act="habitCheck" data-id="' + esc(h.id) + '" aria-pressed="' + done + '" aria-label="' + esc(h.name) + '">' + icon('check') + '</button>';
+    return '<div class="hrow habit' + (done ? ' is-done' : '') + '">' + ctl + '<div class="grow tap" data-act="habitEdit" data-id="' + esc(h.id) + '"><div class="ell"><b>' + esc(h.name) + '</b>' + (h.kind === 'num' && h.target ? '<small class="muted">　目安 ' + esc(h.target) + esc(h.unit || '') + '</small>' : '') + '</div>' + (sub ? '<div class="muted ell">' + esc(sub) + '</div>' : '') + '</div><span class="streak' + (st ? '' : ' zero') + '"><b>' + st + '</b>' + unit + '連続</span></div>';
+  }).join('') + '</div>';
+}
+function hlogSave(h, set) {
+  var me = bodyMe(), key = bodyKey(), id = hlogId(h.id, key, me);
+  if (!me) { toast('一度接続すると付けられます'); return; }
+  if (store.get('hlog', id)) store.patch('hlog', id, set);
+  else store.add('hlog', Object.assign({ date: key, habit: h.id, who: me, author: myName() }, set), id);
+}
+ACT.habitCheck = function(el) {
+  var h = store.get('habit', el.dataset.id), r = store.get('hlog', hlogId(h.id, bodyKey(), bodyMe())), on = !(r && r.done === 'true');
+  hlogSave(h, { done: on ? 'true' : '' });
+  if (on) { var st = habitStreak(h, h.owner === 'both' ? 'both' : h.owner, calDay(bodyKey()), habitIx()); if (st >= 2) toast(h.name + '：' + st + '日続いています'); }
+  RENDER.body();
+};
+INPUT.habitVal = function(el) { var h = store.get('habit', el.dataset.id), v = el.value.trim(); hlogSave(h, { value: v === '' ? null : Number(v) }); };
+
+// ---- ご褒美 ----
+function rewardRows() {
+  var habits = store.list('habit'), ix = habitIx(), today = new Date();
+  return store.list('reward').map(function(r) { return { r: r, p: rewardProgress(r, habits, ix, today) }; });
+}
+function rewardHtml(x) {
+  var r = x.r, p = x.p, pct = Math.min(100, Math.round(p.value / p.need * 100)), cond = (r.cond === 'count' ? '期間内に ' : '') + p.need + p.unit + (r.cond === 'count' ? '' : '続ける');
+  var state = p.received ? '<span class="pill">もらった ' + esc(String(r.receivedAt || '').slice(5, 10).replace('-', '/')) + '</span><button type="button" class="sadd" data-act="rewLog" data-id="' + esc(r.id) + '">ログを書く</button>'
+    : p.done ? '<button type="button" class="btn small primary" data-act="rewGot" data-id="' + esc(r.id) + '">達成・もらった</button>'
+    : '<span class="muted">あと ' + (p.need - p.value) + p.unit + '</span>';
+  return '<div class="rew' + (p.done && !p.received ? ' ready' : '') + (p.received ? ' got' : '') + '"><div class="row between"><b class="ell tap" data-act="rewEdit" data-id="' + esc(r.id) + '">' + esc(r.name) + '</b>' + state + '</div>' +
+    '<div class="rbar"><i style="width:' + pct + '%"></i></div><div class="muted ell">' + esc([whoName(r.scope || 'both'), p.pairs.map(function(q) { return q.habit.name; }).join('・') + ' を' + cond, r.repeat ? '達成するたび' + (Number(r.times) ? '（' + r.times + '回目まで済み）' : '') : ''].filter(Boolean).join('　')) + '</div></div>';
+}
+function rewardList(max) {
+  var l = rewardRows().filter(function(x) { return !x.p.received; }).sort(function(a, b) { return (b.p.done - a.p.done) || (b.p.value / b.p.need - a.p.value / a.p.need); });
+  if (max) l = l.slice(0, max);
+  return l.length ? '<div class="rews">' + l.map(rewardHtml).join('') + '</div>' : '<p class="muted gempty">まだご褒美がありません。「目標とご褒美」から作れます</p>';
+}
+ACT.rewGot = function(el) {
+  var r = store.get('reward', el.dataset.id), t = calKey(new Date()), set = { receivedAt: t, times: (Number(r.times) || 0) + 1 }, before = { receivedAt: r.receivedAt || '', times: r.times, state: r.state || '' };
+  if (!r.repeat) set.state = 'もらった';
+  store.patch('reward', r.id, set);
+  toast('「' + r.name + '」おめでとう', function() { store.patch('reward', r.id, before); });
+  RENDER.body();
+};
+ACT.rewLog = function(el) { var r = store.get('reward', el.dataset.id); openLogForm({ preset: { title: r.name, memo: 'ご褒美：' + r.name } }); };
+// 条件を満たしたご褒美を、開いたときに 1 回だけ知らせる（端末ごと）
+function rewardNotice() {
+  var seen = prefs().rewSeen || {}, hit = rewardRows().filter(function(x) { return x.p.done && !x.p.received && !seen[x.r.id + ':' + (x.r.times || 0)]; });
+  if (!hit.length) return;
+  hit.forEach(function(x) { seen[x.r.id + ':' + (x.r.times || 0)] = 1; });
+  setPref('rewSeen', seen);
+  toast('ご褒美「' + hit[0].r.name + '」の条件を満たしました' + (hit.length > 1 ? '（ほか ' + (hit.length - 1) + ' 件）' : ''));
+}
+
+// ---- 目標とご褒美 ----
+function bodyGoals() {
+  var key = calKey(new Date()), all = store.list('habit'), on = all.filter(function(h) { return habitActive(h, key); }), off = all.filter(function(h) { return !habitActive(h, key); }), ix = habitIx(), today = new Date();
+  var row = function(h) {
+    var who = h.owner === 'both' ? 'both' : h.owner, st = habitStreak(h, who, today, ix);
+    return '<div class="hrow tap habit" data-act="habitEdit" data-id="' + esc(h.id) + '"><div class="grow"><div class="ell"><b>' + esc(h.name) + '</b></div><div class="muted ell">' + esc([whoName(who), habitFreqLabel(h), h.end ? String(h.end).slice(5, 10).replace('-', '/') + 'まで' : ''].filter(Boolean).join('・')) + '</div></div><span class="streak' + (st ? '' : ' zero') + '"><b>' + st + '</b>' + (h.freq === 'week' ? '週' : '日') + '連続</span></div>';
+  };
+  var rews = rewardRows(), got = rews.filter(function(x) { return x.p.received; });
+  return '<div class="section"><h3>習慣</h3><button type="button" class="sadd" data-act="habitAdd">' + icon('plus') + '追加</button></div>' + (on.length ? '<div class="hlist">' + on.map(row).join('') + '</div>' : '<p class="muted gempty">運動・自炊・早寝など、続けたいことを書いてください</p>') +
+    (off.length ? '<details><summary class="muted">終わった習慣 ' + off.length + ' 件</summary><div class="hlist">' + off.map(row).join('') + '</div></details>' : '') +
+    '<div class="section"><h3>ご褒美</h3><button type="button" class="sadd" data-act="rewAdd">' + icon('plus') + '追加</button></div>' + rewardList(0) +
+    (got.length ? '<details><summary class="muted">もらったご褒美 ' + got.length + ' 件</summary><div class="rews">' + got.map(rewardHtml).join('') + '</div></details>' : '');
+}
+function habitFreqLabel(h) { return h.freq === 'week' ? '週に' + (h.perWeek || 1) + '回' : h.freq === 'days' ? String(h.days || '').split(',').filter(String).map(function(n) { return '日月火水木金土'[n]; }).join('') + '曜' : '毎日'; }
+function whoOptions(bothLabel) { return [['1', names()[0]], ['2', names()[1]], ['both', bothLabel]]; }
+
+function habitForm(h) {
+  var me = bodyMe() || '1', v = h ? Object.assign({}, h) : { owner: me, kind: 'check', freq: 'daily', perWeek: 3, start: calKey(new Date()) }, days = String(v.days || '').split(',');
+  openForm({
+    title: h ? '習慣を編集' : '習慣を追加', values: v, saveLabel: h ? '保存' : '記録する',
+    fields: [{ k: 'name', label: '続けたいこと', required: true, ph: '自炊する・30分歩く・記録をつける' }, { k: 'owner', label: 'だれの', type: 'select', options: whoOptions('ふたりで（どちらかが付ければ済み）'), half: true }, { k: 'kind', label: '記録のしかた', type: 'select', options: [['check', 'チェック'], ['num', '数を入れる']], half: true },
+      { k: 'unit', label: '単位（数のとき）', half: true, ph: '分・歩' }, { k: 'target', label: '1日の目安（数のとき）', type: 'number', half: true },
+      { k: 'freq', label: '頻度', type: 'select', options: [['daily', '毎日'], ['week', '週に何回'], ['days', '曜日を決める']], half: true }, { k: 'perWeek', label: '週の回数', type: 'number', half: true },
+      { k: 'link', label: '体調と結ぶ（自動で済み）', type: 'select', options: BODY_LINKS }, { k: 'start', label: '始める日', type: 'date', half: true }, { k: 'end', label: '終わる日（任意）', type: 'date', half: true }, { k: 'memo', label: 'メモ', type: 'textarea' }],
+    extra: '<div><span class="lbl">曜日（「曜日を決める」のとき）</span><div class="chips wrap">' + [1, 2, 3, 4, 5, 6, 0].map(function(n) { return '<label class="chip wd"><input type="checkbox" name="d' + n + '"' + (days.indexOf(String(n)) >= 0 ? ' checked' : '') + '>' + '日月火水木金土'[n] + '</label>'; }).join('') + '</div></div>' + (h ? '<button type="button" class="btn small" data-act="habitEnd" data-id="' + esc(h.id) + '">' + (h.state === '終了' ? '再開する' : 'この習慣を終える') + '</button>' : ''),
+    onDelete: h ? function() { trashItem('habit', h.id, '習慣'); } : null,
+    onSave: function(val) {
+      var out = { name: val.name, owner: val.owner, kind: val.kind, unit: val.unit, target: val.target === '' ? null : Number(val.target), freq: val.freq, perWeek: val.perWeek === '' ? null : Number(val.perWeek), link: val.link, start: val.start, end: val.end, memo: val.memo };
+      out.days = [0, 1, 2, 3, 4, 5, 6].filter(function(n) { return val['d' + n] === 'on'; }).join(',');
+      if (out.freq === 'days' && !out.days) { toast('曜日を選んでください'); return false; }
+      if (out.end && out.start && out.end < out.start) { toast('終わる日が始める日より前です'); return false; }
+      if (h) saveEdited('habit', h, out); else store.add('habit', Object.assign({ author: myName() }, out));
+    }
+  });
+}
+ACT.habitAdd = function() { habitForm(null); };
+ACT.habitEdit = function(el) { habitForm(store.get('habit', el.dataset.id)); };
+ACT.habitEnd = function(el) { var h = store.get('habit', el.dataset.id); closeSheet(); store.patch('habit', h.id, { state: h.state === '終了' ? '' : '終了' }); };
+
+function rewardForm(r) {
+  var habits = store.list('habit').filter(function(h) { return habitActive(h, calKey(new Date())) || (r && String(r.habits).split(',').indexOf(h.id) >= 0); }), sel = String(r ? r.habits : '').split(',');
+  if (!habits.length) { toast('先に習慣を作ってください'); return; }
+  var v = r ? Object.assign({}, r) : { scope: 'both', cond: 'streak', need: 7, from: calKey(new Date()) };
+  openForm({
+    title: r ? 'ご褒美を編集' : 'ご褒美を追加', values: v, saveLabel: r ? '保存' : '記録する',
+    fields: [{ k: 'name', label: 'ご褒美', required: true, ph: '外食・欲しかった本・温泉' }, { k: 'scope', label: 'だれの', type: 'select', options: whoOptions('ふたりとも'), half: true }, { k: 'cond', label: '条件', type: 'select', options: [['streak', '続けた日数（連続）'], ['count', '期間内の回数']], half: true },
+      { k: 'need', label: '必要な数（日・週・回）', type: 'number', required: true, half: true }, { k: 'repeat', label: '繰り返し', type: 'select', options: [['', '1回だけ'], ['毎回', '達成するたびに']], half: true },
+      { k: 'from', label: '数え始める日', type: 'date', half: true }, { k: 'to', label: '期間の終わり（回数のとき）', type: 'date', half: true }, { k: 'memo', label: 'メモ', type: 'textarea' }],
+    extra: '<div><span class="lbl">対象の習慣（複数なら、すべてを満たしたら達成）</span><div class="chips wrap">' + habits.map(function(h) { return '<label class="chip wd"><input type="checkbox" name="h_' + esc(h.id) + '"' + (sel.indexOf(h.id) >= 0 || habits.length === 1 ? ' checked' : '') + '>' + esc(h.name) + '</label>'; }).join('') + '</div></div>',
+    onDelete: r ? function() { trashItem('reward', r.id, 'ご褒美'); } : null,
+    onSave: function(val) {
+      var ids = habits.filter(function(h) { return val['h_' + h.id] === 'on'; }).map(function(h) { return h.id; });
+      if (!ids.length) { toast('対象の習慣を選んでください'); return false; }
+      var out = { name: val.name, scope: val.scope, cond: val.cond, need: Number(val.need) || 1, repeat: val.repeat, from: val.from, to: val.to, memo: val.memo, habits: ids.join(',') };
+      if (r) saveEdited('reward', r, out); else store.add('reward', Object.assign({ author: myName(), times: 0 }, out));
+    }
+  });
+}
+ACT.rewAdd = function() { rewardForm(null); };
+ACT.rewEdit = function(el) { rewardForm(store.get('reward', el.dataset.id)); };
+
+// ---- 体調の項目の設定（自分の分だけ。ふたりで共有する設定に置く） ----
+ACT.bodySet = function() {
+  var me = bodyMe();
+  if (!me) { toast('一度接続すると設定できます'); return; }
+  var c = bodyCfg(me);
+  openSheet('体調の項目（' + esc(myName()) + '）', '<p class="muted">記録する項目と、' + esc(whoName(bodyOther())) + 'に見せるかを選びます。「自分だけ」の項目は相手の端末に届きません。</p><div class="card list">' + BODY_ITEMS.map(function(it) {
+    var x = c[it[0]];
+    return '<div class="item bcfg"><span class="grow">' + esc(it[1]) + '</span><label class="swrow"><input type="checkbox" data-change="bodyCfg" data-g="' + it[0] + '" data-k="on"' + (x.on ? ' checked' : '') + '>記録</label><label class="swrow"><input type="checkbox" data-change="bodyCfg" data-g="' + it[0] + '" data-k="share"' + (x.share ? ' checked' : '') + '>見せる</label></div>';
+  }).join('') + '</div><p class="muted">スプレッドシートを直接開ける人には、「自分だけ」の項目も見えます。</p>');
+};
+INPUT.bodyCfg = function(el) {
+  var me = bodyMe(), key = 'body_' + me, cur = JSON.parse(JSON.stringify(store.st.server.settings[key] || { items: {} }));
+  cur.items = cur.items || {};
+  cur.items[el.dataset.g] = Object.assign({ on: true, share: true }, cur.items[el.dataset.g] || {});
+  cur.items[el.dataset.g][el.dataset.k] = el.checked;
+  store.st.server.settings[key] = cur;
+  store.raw('saveSettings', { key: key, value: cur });
+  if (APP.tab === 'body') RENDER.body();
+};
 
 // ============================================================
 // Mod_Out : おでかけ（スタンプ帳・道路・記念カード・お気に入り）。ふたりで共有する
@@ -2208,13 +2531,13 @@ INPUT.gq = function(el) {
 };
 
 // ---- 設定 ----
-var TYPE_LABEL = { log: 'ログ', goal: '目標', holiday: '連休', wish: '気になる', bucket: 'やりたいこと', memo: 'メモ', col: 'おでかけ' };
+var TYPE_LABEL = { log: 'ログ', goal: '目標', holiday: '連休', wish: '気になる', bucket: 'やりたいこと', memo: 'メモ', body: '体調', habit: '習慣', hlog: '習慣の記録', reward: 'ご褒美', col: 'おでかけ' };
 function opLabel(op) { var s = op.set || {}, cur = op.id && store.get(op.type, op.id); return (TYPE_LABEL[op.type] || '写真の整理') + '：' + (s.title || s.name || (cur && (cur.title || cur.name)) || (op.arg && op.arg.key) || op.id || ''); }
 ACT.settings = function() {
   var st = store.st, pend = Object.keys(pendingPhotos).reduce(function(n, k) { return n + pendingPhotos[k].length; }, 0) - failedPhotos.length, tr = TYPES.reduce(function(n, t) { return n + store.trashed(t).length; }, 0);
   openSheet('設定', '<div class="card"><div class="row between"><b>' + (lsGet(KEY_TOKEN) ? (authRejected ? 'トークンが一致しません' : '接続済み' + (myName() ? '（' + esc(myName()) + '）' : '')) : '未接続') + '</b><button type="button" class="btn small" data-act="connect">接続トークン</button></div><p class="muted">最終同期 ' + esc(st.server.syncedAt || '-') + '・未送信 ' + st.queue.length + ' 件・未送信の写真 ' + pend + ' 枚</p><button type="button" class="btn small" data-act="sync">今すぐ同期</button></div>' +
     (st.failed.length || failedPhotos.length ? '<div class="card"><b>送信できなかったもの</b><p class="muted">内容はこの端末に残っています。</p>' + st.failed.map(function(op) { return '<div class="item" style="flex-wrap:wrap"><div class="grow"><div class="ell">' + esc(opLabel(op)) + '</div><div class="muted">' + esc(op.error) + '</div><details><summary class="muted">内容</summary><div class="text">' + esc(Object.keys(op.set || {}).map(function(k) { return op.set[k] ? k + ': ' + op.set[k] : ''; }).filter(Boolean).join('\n')) + '</div></details></div><button type="button" class="btn small" data-act="failRetry" data-id="' + esc(op.qid) + '">再送</button><button type="button" class="btn small danger" data-act="failDrop" data-id="' + esc(op.qid) + '">破棄</button></div>'; }).join('') + failedPhotos.map(function(p) { return '<div class="item"><div class="thumb">' + photoTag({ id: p.id }, 'thumb') + '</div><div class="grow muted">写真：' + esc(p.error) + '</div><button type="button" class="btn small" data-act="phRetry" data-id="' + esc(p.id) + '">再送</button><button type="button" class="btn small danger" data-act="phDrop" data-id="' + esc(p.id) + '">破棄</button></div>'; }).join('') + '</div>' : '') +
-    '<div class="card"><label><span class="lbl">起動したときの画面</span><select data-change="startTab">' + options([['log', 'ログ'], ['plan', 'プラン'], ['memo', 'メモ']].concat(FEATURES.out ? [['out', 'おでかけ']] : []), FEATURES[prefs().start] === false ? 'log' : prefs().start || 'log') + '</select></label><label><span class="lbl">記録ボタンの位置</span><select data-change="fabSide">' + options([['right', '右下'], ['left', '左下（左手で押しやすい）']], prefs().fab === 'left' ? 'left' : 'right') + '</select></label></div>' +
+    '<div class="card"><label><span class="lbl">起動したときの画面</span><select data-change="startTab">' + options([['log', 'ログ'], ['plan', 'プラン'], ['memo', 'メモ'], ['body', 'からだ']].concat(FEATURES.out ? [['out', 'おでかけ']] : []), FEATURES[prefs().start] === false ? 'log' : prefs().start || 'log') + '</select></label><label><span class="lbl">記録ボタンの位置</span><select data-change="fabSide">' + options([['right', '右下'], ['left', '左下（左手で押しやすい）']], prefs().fab === 'left' ? 'left' : 'right') + '</select></label></div>' +
     '<button type="button" class="btn more" data-act="trashBox">ゴミ箱（' + tr + '）</button>' + (FEATURES.out ? '<button type="button" class="btn more" data-act="handover">旧アプリのデータを取り込む</button>' : '') + '<p class="muted">版 ' + esc(window.APP_VERSION || 'preview') + '</p>');
 };
 function reopenSettings() { closeSheet(); ACT.settings(); }
