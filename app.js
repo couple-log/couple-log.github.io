@@ -128,6 +128,7 @@ var ICONS = {
   log: 'M5 4h14v16H5zM8 8h8M8 12h8M8 16h5', plan: 'M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.700 19.4l1.200-6L3.400 9.300l6-.7z', memo: 'M6 3h9l4 4v14H6zM14 3v5h5', out: 'M12 21s7-6.500 7-12a7 7 0 10-14 0c0 5.500 7 12 7 12zM12 11.500a2.500 2.500 0 100-5 2.500 2.500 0 000 5z',
   plus: 'M12 5v14M5 12h14', search: 'M11 18a7 7 0 100-14 7 7 0 000 14zM16 16l5 5', gear: 'M4 7h9M19 7h1M4 17h1M11 17h9M16 9.500a2.500 2.500 0 100-5 2.500 2.500 0 000 5zM8 19.500a2.500 2.500 0 100-5 2.500 2.500 0 000 5z',
   flag: 'M6 21V4h11l-2 4 2 4H6',
+  reply: 'M4 5h16v11H10l-5 4v-4H4z', more: 'M5.5 12h.01M12 12h.01M18.5 12h.01', hash: 'M10 4L8 20M16 4l-2 16M5 9h15M4 15h15',
   close: 'M6 6l12 12M18 6L6 18', down: 'M6 9l6 6 6-6', up: 'M6 15l6-6 6 6', edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', map: 'M9 4L3 6.500v13.500l6-2.500 6 2.500 6-2.500V4l-6 2.500zM9 4v13.500M15 6.500V20', heart: 'M12 20s-7.500-4.600-9-9.500C2 7 4.500 4.500 7.500 4.500c2 0 3.500 1.200 4.500 2.700 1-1.500 2.500-2.700 4.500-2.700 3 0 5.500 2.500 4.500 6C19.500 15.400 12 20 12 20z', check: 'M5 12.500l4.500 4.500L19 7.500', pin: 'M9 3h6l-1 6 4 4H6l4-4zM12 13v8', clock: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l3.500 2', left: 'M15 5l-7 7 7 7', right: 'M9 5l7 7-7 7', camera: 'M4 8h4l1.500-3h5L16 8h4v11H4zM12 16.500a3.500 3.500 0 100-7 3.500 3.500 0 000 7z'
 };
 function icon(n) { return '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="' + ICONS[n] + '"/></svg>'; }
@@ -472,6 +473,8 @@ function refreshPending() {
     });
   });
 }
+// 写真を持てるのはログとメモ（ID の頭で見分ける）
+function photoOwnerType(id) { return /^memo_/.test(String(id)) ? 'memo' : 'log'; }
 function attachPhotos(ids, logId) {
   return Promise.all(ids.map(function(id) { return photoGet(id).then(function(p) { if (p) { p.logId = logId; p.state = 'pending'; return photoPut(p); } }); })).then(refreshPending);
 }
@@ -490,11 +493,11 @@ function uploadPhotos() {
       return Promise.all([toBase64(p.full), toBase64(p.thumb)])
         .then(function(d) { return callApi('uploadPhoto', { id: p.id, mime: p.mime, full: d[0], thumb: d[1] }, 120000); })
         .then(function() {
-          var log = store.get('log', p.logId);
+          var type = photoOwnerType(p.logId), log = store.get(type, p.logId);
           if (!log) return fail(p, '写真の元の記録が見つかりません');
           var cur = log.photoIds || '', ids = splitList(cur);
           if (ids.indexOf(p.id) < 0) ids.push(p.id);
-          return store.save('log', p.logId, { photoIds: ids.join(',') }, { photoIds: cur }, false).then(function() { p.state = 'done'; return photoPut(p); }).then(refreshPending);
+          return store.save(type, p.logId, { photoIds: ids.join(',') }, { photoIds: cur }, false).then(function() { p.state = 'done'; return photoPut(p); }).then(refreshPending);
         }, function(e) {
           if (e.code === 'NETWORK' || e.code === 'UNAUTHORIZED') throw e;
           p.tries = (p.tries || 0) + 1;
@@ -1035,6 +1038,13 @@ function tagStats(weight) {
   });
   return Object.keys(n).sort(function(a, b) { return w[b] - w[a] || n[b] - n[a]; }).map(function(k) { return { tag: label[k], n: n[k] }; });
 }
+// 絞り込みのタグの帯（横に流す。右端の › で先へ送る）
+function tagStrip(inner) { return '<div class="tagstrip"><div class="chips tagrow" data-scroll="tagEdge">' + inner + '</div><button type="button" class="tsnext" data-act="tagScroll" aria-label="ほかのタグを見る">' + icon('right') + '</button></div>'; }
+ACT.tagScroll = function(el) { var r = el.previousElementSibling; r.scrollBy({ left: r.clientWidth * 0.7, behavior: 'smooth' }); };
+// 端まで送ったら › を消す
+document.addEventListener('scroll', function(e) { var r = e.target; if (r && r.dataset && r.dataset.scroll === 'tagEdge') tagEdge(r); }, true);
+function tagEdge(r) { var end = r.scrollLeft + r.clientWidth >= r.scrollWidth - 4; r.parentNode.classList.toggle('end', end); }
+function tagEdges(root) { (root || document).querySelectorAll('[data-scroll=tagEdge]').forEach(tagEdge); }
 function tagButtons(list) { return list.map(function(t) { return '<button type="button" class="tag" data-act="tag" data-tag="#' + esc(t) + '">#' + esc(t) + '</button>'; }).join(''); }
 
 // ---- 入力部品（候補を押すだけで付く。打ち込んで Enter でも付く） ----
@@ -1117,7 +1127,7 @@ RENDER.log = function() {
       '<select data-change="logF" data-k="author" aria-label="投稿者">' + options([['', '投稿者']].concat(names()), LV.author) + '</select>' +
       '<select data-change="logF" data-k="sort" aria-label="並べ替え">' + options([['new', '新しい順'], ['old', '古い順'], ['rate', '評価の高い順']], LV.sort) + '</select>' +
       '<button type="button" class="btn small" data-act="logClear">消す</button></div>' +
-    '<div class="chips tagrow">' + logTags().slice(0, 14).map(function(t) { return '<button type="button" class="chip ' + (LV.q.toLowerCase() === '#' + t.toLowerCase() ? 'on' : '') + '" data-act="tag" data-tag="#' + esc(t) + '">#' + esc(t) + '</button>'; }).join('') + '</div>' +
+    tagStrip(logTags().slice(0, 30).map(function(t) { return '<button type="button" class="chip ' + (LV.q.toLowerCase() === '#' + t.toLowerCase() ? 'on' : '') + '" data-act="tag" data-tag="#' + esc(t) + '">#' + esc(t) + '</button>'; }).join('')) +
     '<div id="capsule"></div><div id="logList"></div>';
   RENDER.logList();
 };
@@ -1134,15 +1144,19 @@ RENDER.logList = function() {
   box.innerHTML = html + (l.length > LV.shown ? '<button type="button" class="btn more" data-act="logMore">もっと見る（残り ' + (l.length - LV.shown) + '）</button>' : '');
   watchPhotos($('main'));
   checkLong(box);
+  box.querySelectorAll('.long img').forEach(function(img) { if (!img.complete) img.addEventListener('load', function() { checkLong(box); }, { once: true }); });
 };
 
 // 長い文章は畳み、「続きを読む」で全部を開く（畳む必要があるときだけボタンを出す）
 function longText(text, photos, key, lines, size) {
   if (!text) return '';
   var open = LV.long[key];
+  var m = /^log:(.+)$/.exec(key);
+  // ログの記事は、押すと詳細を開く（折り畳んだ続きもそこで読む）
+  if (m) return '<div class="long"><div class="text tap" style="--lines:' + lines + '" data-act="logOpen" data-id="' + esc(m[1]) + '">' + richText(text, photos, size) + '</div><button type="button" class="morelink" data-act="logOpen" data-id="' + esc(m[1]) + '" hidden>続きを読む</button></div>';
   return '<div class="long' + (open ? ' open' : '') + '"><div class="text" style="--lines:' + lines + '">' + richText(text, photos, size) + '</div><button type="button" class="morelink" data-act="longToggle" data-key="' + esc(key) + '"' + (open ? '' : ' hidden') + '>' + (open ? '閉じる' : '続きを読む') + '</button></div>';
 }
-function checkLong(root) { root.querySelectorAll('.long:not(.open)').forEach(function(el) { var t = el.firstChild; el.lastChild.hidden = t.scrollHeight <= t.clientHeight + 2; }); }
+function checkLong(root) { root.querySelectorAll('.long:not(.open)').forEach(function(el) { var t = el.firstChild, over = t.scrollHeight > t.clientHeight + 2; el.lastChild.hidden = !over; el.classList.toggle('clip', over); }); tagEdges(root.parentNode || root); }
 ACT.longToggle = function(el) {
   var box = el.parentNode, on = box.classList.toggle('open');
   LV.long[el.dataset.key] = on;
@@ -1159,7 +1173,7 @@ function photoFlow(x, p, key, lines, size) {
   var placed = placedPhotos(x.memo, p.length), rest = p.map(function(_, i) { return i; }).filter(function(i) { return placed.indexOf(i) < 0; });
   var cell = function(i) { return '<div data-act="lightbox" data-i="' + i + '">' + photoTag(p[i], 'thumb') + '</div>'; };
   var lead = !placed.length && rest.length ? rest.shift() : -1;
-  return (lead >= 0 ? '<div class="lead-photo">' + cell(lead) + '</div>' : '') + (key ? longText(x.memo, p, key, placed.length ? 30 : lines, size) : x.memo ? '<div class="text full">' + richText(x.memo, p, size) + '</div>' : '') + (rest.length ? '<div class="photo-grid">' + rest.map(cell).join('') + '</div>' : '');
+  return (lead >= 0 ? '<div class="lead-photo">' + cell(lead) + '</div>' : '') + (key ? longText(x.memo, p, key, placed.length ? 14 : lines, size) : x.memo ? '<div class="text full">' + richText(x.memo, p, size) + '</div>' : '') + (rest.length ? '<div class="photo-grid">' + rest.map(cell).join('') + '</div>' : '');
 }
 function blogCard(x, ix) {
   var p = photosOf(x), id = esc(x.id);
@@ -1188,7 +1202,7 @@ ACT.tag = function(el) {
   LV.typing = false; LV.q = LV.q.toLowerCase() === t.toLowerCase() ? '' : t; LV.shown = 30;
   go('log');
 };
-ACT.lightbox = function(el) { var host = el.closest('[data-id]'), x = host && store.get('log', host.dataset.id); if (x) openLightbox(photosOf(x), Number(el.dataset.i)); };
+ACT.lightbox = function(el) { var host = el.closest('[data-id]'), x = host && store.get(host.dataset.type || 'log', host.dataset.id); if (x) openLightbox(photosOf(x), Number(el.dataset.i)); };
 
 // ---- 詳細 ----
 ACT.logOpen = function(el) { openLog(el.dataset.id); };
@@ -1276,13 +1290,14 @@ function lfSummary() { return [dateLabel(LF.v.timestamp) + ' ' + String(LF.v.tim
 function addSwitch(cur) { return '<div class="seg">' + [['log', 'ログ'], ['memo', 'メモ・気になる']].map(function(t) { return '<button type="button" class="' + (cur === t[0] ? 'on' : '') + '" data-act="addSwitch" data-v="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>'; }
 ACT.addSwitch = function(el) {
   if (el.classList.contains('on')) return;
-  var toLog = el.dataset.v === 'log', f = el.closest('form').elements, title = f.title.value, text = toLog ? [f.body.value, f.url.value].filter(Boolean).join('\n') : f.memo.value;
-  commitTagInput();
-  var tags = TP.list.slice();
-  if (!toLog && LF) { var drop = LF.drafts.length; if (drop) { toast('写真があるため、ログのまま記録してください'); return; } clearDraft(); LF.isNew = false; }
+  var toLog = el.dataset.v === 'log', f = el.closest('form').elements, title = toLog ? '' : f.title.value, text = toLog ? [f.text.value, f.url.value].filter(Boolean).join('\n') : f.memo.value, photos = [];
+  if (!toLog) { commitTagInput(); }
+  var tags = !toLog && TP ? TP.list.slice() : [];
+  if (toLog && PF) { photos = PF.drafts.slice(); PF.drafts = []; }
+  if (!toLog && LF) { photos = LF.drafts.slice(); clearDraft(); LF.isNew = false; }
   closeSheet();
-  if (toLog) openLogForm({ preset: { title: title, memo: text, tagList: tags.filter(function(t) { return t !== WANT_TAG; }) } });
-  else noteForm(null, { title: title, body: text, tags: tags });
+  if (toLog) openLogForm({ preset: { title: title, memo: text }, photos: photos });
+  else noteForm(null, { title: title, body: text, tags: tags, photos: photos });
 };
 
 function drawLogForm() {
@@ -1581,12 +1596,14 @@ ACT.bucketEdit = function(el) {
 // Mod_Memo : メモ（旧「メモ・ナレッジ」と旧「気になるリスト」を 1 つの一覧で扱い、タグで分ける）
 // シートは元のまま 2 枚。新しいものは「メモ・ナレッジ」に入れる
 // ============================================================
-var MV = { q: '', tag: '', seg: 'all', both: false, pin: false, shown: 40, open: {} };
+var MV = { q: '', tag: '', f: { want: false, due: false, done: false }, both: false, pin: false, shown: 40, open: {}, thread: {} };
 
-// 2 つのシートの行を同じ形にそろえる
+// 題名はなし（つぶやきの形）。昔の題名は本文の 1 行目として見せ、編集して保存したときに本文へ移す
+function postText(title, body) { title = String(title || '').trim(); body = String(body || ''); return title && body.indexOf(title) !== 0 ? title + (body ? '\n' + body : '') : body || title; }
+// 2 つのシートの行を同じ形にそろえる。parent があるものは返信
 function noteOf(type, x) {
-  var tags = tagsOf(type, x), l1 = isLiked(x.like1), l2 = isLiked(x.like2);
-  return { type: type, id: x.id, key: type + ':' + x.id, x: x, title: x.title, body: type === 'memo' ? x.content : x.memo, url: x.url, tags: tags, want: l1 || l2 || hasTag(tags, WANT_TAG), mutual: l1 && l2, due: x.due || '', like1: x.like1, like2: x.like2, pinned: !!x.pinned, author: x.author, done: type === 'memo' ? x.state === '完了' : isVisited(x.status), date: dateKey(type === 'memo' ? x.editedAt || x.createdAt : x.regDate), _pending: x._pending };
+  var tags = tagsOf(type, x), l1 = isLiked(x.like1), l2 = isLiked(x.like2), body = type === 'memo' ? x.content : x.memo;
+  return { type: type, id: x.id, key: type + ':' + x.id, x: x, title: x.title, body: body, text: postText(x.title, body), parent: type === 'memo' ? x.parent || '' : '', created: dateKey(type === 'memo' ? x.createdAt : x.regDate), url: x.url, tags: tags, want: l1 || l2 || hasTag(tags, WANT_TAG), mutual: l1 && l2, due: x.due || '', like1: x.like1, like2: x.like2, pinned: !!x.pinned, author: x.author, done: type === 'memo' ? x.state === '完了' : isVisited(x.status), date: dateKey(type === 'memo' ? x.editedAt || x.createdAt : x.regDate), _pending: x._pending };
 }
 function notes() { return store.list('memo').map(function(x) { return noteOf('memo', x); }).concat(store.list('wish').map(function(x) { return noteOf('wish', x); })); }
 function noteByKey(key) { var p = String(key).split(':'), x = store.get(p[0], p[1]); return x && (p[0] === 'memo' || p[0] === 'wish') ? noteOf(p[0], x) : null; }
@@ -1609,43 +1626,94 @@ function dueInfo(due, now) {
 }
 function filteredNotes() {
   var l = notes().filter(function(n) {
-    if (MV.seg === 'done' ? !n.done : n.done) return false;
-    if (MV.seg === 'want' && !n.want) return false;
-    if (MV.seg === 'due' && !n.due) return false;
+    if (n.parent) return false;
+    if (MV.f.done ? !n.done : n.done) return false;
+    if (MV.f.want && !n.want) return false;
+    if (MV.f.due && !n.due) return false;
     if (MV.both && !n.mutual) return false;
     if (MV.pin && !n.pinned) return false;
     if (MV.tag && !hasTag(n.tags, MV.tag)) return false;
-    return !MV.q || matches([n.title, n.body, n.url, n.author, n.tags.join(' ')].join(' '), MV.q);
+    return !MV.q || matches([n.text, n.url, n.author, n.tags.join(' ')].join(' '), MV.q);
   });
   var rank = function(n) { var d = dueInfo(n.due); return d && d.days >= 0 && d.days <= 14 ? d.days : 99; };
   return l.sort(function(a, b) {
-    if (MV.seg === 'due') { var x = dueInfo(a.due), y = dueInfo(b.due); return (x.days < 0) - (y.days < 0) || x.days - y.days; }
-    return b.pinned - a.pinned || rank(a) - rank(b) || b.date.localeCompare(a.date);
+    if (MV.f.due) { var x = dueInfo(a.due), y = dueInfo(b.due); return (x.days < 0) - (y.days < 0) || x.days - y.days; }
+    return b.pinned - a.pinned || rank(a) - rank(b) || (b.created || b.date).localeCompare(a.created || a.date);
   });
 }
 
 RENDER.memo = function() {
-  var all = notes().filter(function(n) { return !n.done; }), cnt = {}, tags;
+  var all = notes().filter(function(n) { return !n.done && !n.parent; }), cnt = {}, tags;
   all.forEach(function(n) { n.tags.forEach(function(t) { cnt[t] = (cnt[t] || 0) + 1; }); });
   tags = Object.keys(cnt).filter(function(t) { return t !== WANT_TAG; }).sort(function(a, b) { return cnt[b] - cnt[a]; }).slice(0, 14);
   if (MV.tag && !hasTag(tags, MV.tag)) tags.unshift(MV.tag);
-  $('main').innerHTML = '<div class="row"><input type="search" class="grow" placeholder="メモを検索" value="' + esc(MV.q) + '" data-input="memoQ" aria-label="メモを検索"></div>' +
-    '<div class="seg" style="margin-top:8px">' + [['all', 'すべて'], ['want', WANT_TAG], ['due', '期限あり'], ['done', '済み']].map(function(t) { return '<button type="button" class="' + (MV.seg === t[0] ? 'on' : '') + '" data-act="noteSeg" data-v="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>' +
-    '<div class="chips tagrow"><button type="button" class="chip ' + (MV.pin ? 'on' : '') + '" data-act="notePinF">ピン留め</button><button type="button" class="chip ' + (MV.both ? 'on' : '') + '" data-act="noteBoth">両想い<small>' + all.filter(function(n) { return n.mutual; }).length + '</small></button>' + tags.map(function(t) { return '<button type="button" class="chip ' + (MV.tag && sameTag(MV.tag, t) ? 'on' : '') + '" data-act="tag" data-tag="#' + esc(t) + '">#' + esc(t) + '<small>' + (cnt[t] || 0) + '</small></button>'; }).join('') + '</div><div id="memoList"></div>';
+  $('main').innerHTML = '<div class="row mfilter"><input type="search" class="grow" placeholder="メモを検索" value="' + esc(MV.q) + '" data-input="memoQ" aria-label="メモを検索">' + [['want', 'heart', WANT_TAG], ['due', 'clock', '期限あり'], ['done', 'check', '済み']].map(function(t) { return '<button type="button" class="fbtn f-' + t[0] + (MV.f[t[0]] ? ' on' : '') + '" data-act="noteSeg" data-v="' + t[0] + '" aria-pressed="' + MV.f[t[0]] + '" aria-label="' + t[2] + '" title="' + t[2] + '">' + icon(t[1]) + '<small>' + t[2] + '</small></button>'; }).join('') + '</div>' +
+    tagStrip('<button type="button" class="chip ' + (MV.pin ? 'on' : '') + '" data-act="notePinF">' + icon('pin') + 'ピン留め</button><button type="button" class="chip ' + (MV.both ? 'on' : '') + '" data-act="noteBoth">両想い<small>' + all.filter(function(n) { return n.mutual; }).length + '</small></button>' + tags.map(function(t) { return '<button type="button" class="chip ' + (MV.tag && sameTag(MV.tag, t) ? 'on' : '') + '" data-act="tag" data-tag="#' + esc(t) + '">#' + esc(t) + '<small>' + (cnt[t] || 0) + '</small></button>'; }).join('')) + '<div id="memoList"></div>';
   RENDER.memoList();
+  tagEdges($('main'));
 };
 RENDER.memoList = function() {
-  var l = filteredNotes(), me = store.st.server.me;
-  var row = function(n) {
-    var k = esc(n.key), d = dueInfo(n.due), open = MV.open[n.key], mine = me && isLiked(n.x['like' + me.n]), other = me && isLiked(n.x['like' + (3 - me.n)]), tags = n.tags.filter(function(t) { return t !== WANT_TAG; });
-    return '<article class="nrow' + (n.done ? ' is-done' : '') + (open ? ' open' : '') + '"><div class="nhead"><button type="button" class="want ' + (n.mutual ? 'both' : mine ? 'mine' : other ? 'theirs' : '') + '" data-act="want" data-key="' + k + '" aria-pressed="' + !!mine + '" aria-label="気になる">' + icon('heart') + '</button>' +
-      '<div class="grow tap nline" data-act="noteOpen" data-key="' + k + '"><b class="ell">' + esc(n.title || domainOf(n.url) || String(n.body).slice(0, 30) || '無題') + '</b>' + (n.pinned ? icon('pin') : '') + '<span class="muted ell">' + esc([n.mutual ? '両想い' : other && !mine ? names()[2 - me.n] + 'が気になる' : '', tags.slice(0, 4).map(function(t) { return '#' + t; }).join(' '), domainOf(n.url)].filter(Boolean).join('　') || n.date.slice(5, 10).replace('-', '/')) + '</span></div>' +
-      (d ? '<span class="pill due ' + d.cls + '">' + esc(d.short) + '</span>' : '') + '</div>' +
-      (open ? '<div class="nbody">' + (n.body ? '<div class="text">' + richText(n.body, []) + '</div>' : '') + (safeUrl(n.url) ? '<a class="link ell blk" href="' + esc(safeUrl(n.url)) + '" target="_blank" rel="noopener noreferrer">' + esc(n.url) + '</a>' : '') + (tags.length ? '<div class="taglist">' + tagButtons(tags) + '</div>' : '') + '<div class="muted">' + esc([d ? '期限 ' + d.label : '', n.author, n.date.slice(0, 10), n._pending ? '未送信' : ''].filter(Boolean).join('・')) + '</div>' +
-        '<div class="row acts"><button type="button" class="btn small" data-act="noteEdit" data-key="' + k + '">編集</button><button type="button" class="btn small" data-act="noteLog" data-key="' + k + '">ログに書く</button><button type="button" class="btn small" data-act="noteDone" data-key="' + k + '">' + (n.done ? '戻す' : n.want ? '訪問した' : '済み') + '</button><button type="button" class="btn small" data-act="notePin" data-key="' + k + '">' + (n.pinned ? 'ピンを外す' : 'ピン留め') + '</button></div></div>' : '') + '</article>';
-  };
-  $('memoList').innerHTML = (l.length ? '<div class="card nlist">' + l.slice(0, MV.shown).map(row).join('') + '</div>' : '<div class="empty">' + (MV.seg === 'want' ? 'ハートを押すと「気になる」になり、ここに並びます' : '当てはまるメモがありません') + '</div>') + (l.length > MV.shown ? '<button type="button" class="btn more" data-act="memoMore">もっと見る（残り ' + (l.length - MV.shown) + '）</button>' : '');
+  var l = filteredNotes(), rep = repliesByParent();
+  $('memoList').innerHTML = (l.length ? '<div class="tl">' + l.slice(0, MV.shown).map(function(n) { return postHtml(n, rep[n.id] || []); }).join('') + '</div>' : '<div class="empty">' + (MV.f.want && !MV.f.due && !MV.f.done ? 'ハートを押すと「気になる」になり、ここに並びます' : '当てはまるメモがありません') + '</div>') + (l.length > MV.shown ? '<button type="button" class="btn more" data-act="memoMore">もっと見る（残り ' + (l.length - MV.shown) + '）</button>' : '');
+  watchPhotos($('memoList'));
 };
+// 返信: 親の ID ごとに古い順
+function repliesByParent() {
+  var out = {};
+  notes().forEach(function(n) { if (n.parent) (out[n.parent] = out[n.parent] || []).push(n); });
+  Object.keys(out).forEach(function(k) { out[k].sort(function(a, b) { return a.created.localeCompare(b.created); }); });
+  return out;
+}
+function authorNo(name) { var i = names().indexOf(name); return i >= 0 ? i + 1 : 0; }
+function ava(name) { return '<span class="pava a' + authorNo(name) + '" aria-hidden="true">' + esc(String(name || '・').slice(0, 1)) + '</span>'; }
+// 投稿日時: 月/日 時:分（今年でなければ年も。時刻のない昔の行は日付だけ）
+function postWhen(s, now) {
+  var d = toDate(s);
+  now = now || new Date();
+  if (!d) return '';
+  return (d.getFullYear() === now.getFullYear() ? '' : d.getFullYear() + '/') + (d.getMonth() + 1) + '/' + d.getDate() + (/\d:\d/.test(s) ? ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) : '');
+}
+// 本文で場所を指定していない写真を、本文の下に最大 4 枚
+function postPhotos(n) {
+  var p = photosOf(n.x), placed = placedPhotos(n.text, p.length), rest = p.map(function(_, i) { return i; }).filter(function(i) { return placed.indexOf(i) < 0; });
+  return rest.length ? '<div class="pphotos n' + Math.min(rest.length, 4) + '">' + rest.slice(0, 4).map(function(i, k) { return '<div data-act="lightbox" data-i="' + i + '">' + photoTag(p[i], 'thumb') + (k === 3 && rest.length > 4 ? '<span class="pmore">+' + (rest.length - 4) + '</span>' : '') + '</div>'; }).join('') + '</div>' : '';
+}
+function postHtml(n, replies) {
+  var me = store.st.server.me, k = esc(n.key), d = dueInfo(n.due), mine = me && isLiked(n.x['like' + me.n]), other = me && isLiked(n.x['like' + (3 - me.n)]), url = safeUrl(n.url), open = MV.open[n.key], thread = MV.thread[n.key];
+  var who = n.mutual ? '両想い' : other && !mine ? names()[2 - me.n] + 'が気になる' : mine ? '気になる' : '';
+  var inText = extractTags(n.text).map(function(x) { return x.slice(1); }), tags = n.tags.filter(function(t) { return t !== WANT_TAG && !hasTag(inText, t); });
+  return '<article class="post' + (n.done ? ' is-done' : '') + '" data-type="' + n.type + '" data-id="' + esc(n.id) + '">' + ava(n.author) + '<div class="pmain">' +
+    '<div class="phead"><b>' + esc(n.author || '') + '</b><span class="muted">' + esc(postWhen(n.created || n.date)) + '</span>' + (n.pinned ? icon('pin') : '') + (n._pending ? '<span class="muted">未送信</span>' : '') + (d ? '<span class="pill due ' + d.cls + '">' + esc(d.short) + '</span>' : '') + '</div>' +
+    (n.text ? '<div class="ptext">' + richText(n.text, photosOf(n.x), 'thumb') + '</div>' : '') + postPhotos(n) +
+    (url && String(n.text).indexOf(url) < 0 ? '<a class="plink ell" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer"><b>' + esc(domainOf(url)) + '</b> <span class="muted">' + esc(url.replace(/^https?:\/\/(www\.)?[^\/]+/, '')) + '</span></a>' : '') +
+    '<div class="pacts"><button type="button" class="pact" data-act="noteThread" data-key="' + k + '" aria-label="返信">' + icon('reply') + '<span>' + (replies.length || '') + '</span></button>' +
+    '<button type="button" class="pact ppin' + (n.pinned ? ' on' : '') + '" data-act="notePin" data-key="' + k + '" aria-pressed="' + n.pinned + '" aria-label="' + (n.pinned ? 'ピンを外す' : 'ピン留め（上に固定）') + '">' + icon('pin') + '</button>' +
+    '<button type="button" class="pact want ' + (n.mutual ? 'both' : mine ? 'mine' : other ? 'theirs' : '') + '" data-act="want" data-key="' + k + '" aria-pressed="' + !!mine + '" aria-label="気になる">' + icon('heart') + '<span>' + esc(who) + '</span></button>' +
+    (tags.length ? '<span class="ptags ell">' + tagButtons(tags) + '</span>' : '') + '<button type="button" class="pact" data-act="noteOpen" data-key="' + k + '" aria-label="ほかの操作" aria-expanded="' + !!open + '">' + icon('more') + '</button></div>' +
+    (open ? '<div class="row acts"><button type="button" class="btn small" data-act="noteEdit" data-key="' + k + '">編集</button><button type="button" class="btn small" data-act="noteLog" data-key="' + k + '">ログに書く</button><button type="button" class="btn small" data-act="noteDone" data-key="' + k + '">' + (n.done ? '戻す' : n.want ? '行った' : '済み') + '</button>' + (d ? '<span class="muted">期限 ' + esc(d.label) + '</span>' : '') + '</div>' : '') +
+    (thread ? '<div class="replies">' + replies.map(replyHtml).join('') + (thread ? '<form class="rbox" data-submit="reply" data-key="' + k + '"><textarea name="text" rows="1" placeholder="返信する" aria-label="返信" data-input="replyGrow"></textarea><button type="submit" class="btn small primary">返信</button></form>' : '') + '</div>' : '') +
+    '</div></article>';
+}
+function replyHtml(r) {
+  var own = !store.st.server.me || r.author === myName();
+  return '<div class="reply">' + ava(r.author) + '<div class="grow"><div class="phead"><b>' + esc(r.author || '') + '</b><span class="muted">' + esc(postWhen(r.created)) + '</span>' + (r._pending ? '<span class="muted">未送信</span>' : '') + (own ? '<button type="button" class="rdel" data-act="replyDel" data-id="' + esc(r.id) + '" aria-label="返信を消す">' + icon('close') + '</button>' : '') + '</div><div class="ptext">' + richText(r.text, [], 'thumb') + '</div></div></div>';
+}
+ACT.noteThread = function(el) {
+  var k = el.dataset.key, box;
+  MV.thread[k] = !MV.thread[k];
+  RENDER.memoList();
+  box = MV.thread[k] && [].filter.call(document.querySelectorAll('.rbox'), function(f) { return f.dataset.key === k; })[0];
+  if (box) box.elements.text.focus();
+};
+INPUT.replyGrow = function(el) { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 160) + 'px'; };
+// 返信もメモの行として保存する（返信先 = 親の ID）。返信は一覧には出さない
+SUBMIT.reply = function(f) {
+  var n = noteByKey(f.dataset.key), t = f.elements.text.value.trim();
+  if (!n || !t) return;
+  store.add('memo', { content: t, parent: n.id, author: myName() || names()[0], createdAt: nowStamp() });
+  MV.thread[n.key] = true;
+};
+ACT.replyDel = function(el) { trashItem('memo', el.dataset.id, '返信'); };
 ACT.noteOpen = function(el) { var k = el.dataset.key; MV.open[k] = !MV.open[k]; RENDER.memoList(); };
 // 自分の「気になる」だけを付け外しする。相手の分には触れない
 ACT.want = function(el) {
@@ -1655,53 +1723,134 @@ ACT.want = function(el) {
   store.patch(n.type, n.id, wantPatch(n, me.n, on));
   toast(on ? (other ? '両想いになりました' : '気になるに入れました') : '気になるを外しました');
 };
-ACT.noteSeg = function(el) { MV.seg = el.dataset.v; MV.shown = 40; RENDER.memo(); };
+ACT.noteSeg = function(el) { var k = el.dataset.v; MV.f[k] = !MV.f[k]; MV.shown = 40; RENDER.memo(); };
 ACT.notePinF = function() { MV.pin = !MV.pin; RENDER.memo(); };
 ACT.noteBoth = function() { MV.both = !MV.both; RENDER.memo(); };
-ACT.notePin = function(el) { var n = noteByKey(el.dataset.key); store.patch(n.type, n.id, { pinned: n.pinned ? '' : 'true' }); };
+ACT.notePin = function(el) { var n = noteByKey(el.dataset.key); store.patch(n.type, n.id, { pinned: n.pinned ? '' : 'true' }); toast(n.pinned ? 'ピンを外しました' : 'いちばん上に固定しました'); };
 ACT.noteDone = function(el) { var n = noteByKey(el.dataset.key), on = !n.done; setNoteDone(n, on); toast(on ? '済みにしました' : '戻しました', function() { setNoteDone(n, !on); }); };
 // 「済み」になるのは、ログを保存できたとき（途中でやめても状態が変わらない）
 ACT.noteLog = function(el) {
   var n = noteByKey(el.dataset.key), c = n.type === 'wish' && cats()[n.x.category] ? n.x.category : Object.keys(cats()).filter(function(k) { return hasTag(n.tags, k); })[0] || prefs().lastCat || 'グルメ';
-  openLogForm({ preset: { title: n.title || domainOf(n.url), category: c, subCategory: n.type === 'wish' ? n.x.subCategory || '' : '', memo: [n.body, n.url].filter(Boolean).join('\n'), tagList: n.tags.filter(function(t) { return t !== WANT_TAG && t !== c; }) }, noteKey: n.want ? n.key : '' });
+  var lines = String(n.text || '').split('\n'), first = (lines[0] || '').replace(/#\S+/g, '').trim();
+  openLogForm({ preset: { title: first.slice(0, 60) || domainOf(n.url), category: c, subCategory: n.type === 'wish' ? n.x.subCategory || '' : '', memo: [lines.slice(first ? 1 : 0).join('\n').trim(), n.url].filter(Boolean).join('\n'), tagList: n.tags.filter(function(t) { return t !== WANT_TAG && t !== c; }) }, noteKey: n.want ? n.key : '' });
 };
 ACT.noteEdit = function(el) { noteForm(noteByKey(el.dataset.key)); };
 
-// n: 編集するメモ / null なら追加（preset: title, body, url, tags, due）
+// 投稿の画面（つぶやきの形。題名はなし）。n: 編集する投稿 / null なら追加（preset: text, title, body, url, tags, due, want, photos）
+// タグは本文に #タグ と書く。# を押すと、使ったことのあるタグが下に並ぶ
+var PF = null; // {n, drafts: 今回足した写真, ids: 送信済みの写真, removed}
 function noteForm(n, preset) {
-  var v = n ? { title: n.title, body: n.body, url: n.url, due: n.due, author: n.author } : Object.assign({ title: '', body: '', url: '', due: '', author: myName() }, preset || {}), x = n && n.x, me = store.st.server.me, other = me ? names()[2 - me.n] : '', mine = n ? me && isLiked(n.x['like' + me.n]) : !!(preset && preset.want);
-  openForm({
-    title: n ? 'メモを編集' : '追加', values: v, saveLabel: n ? '保存' : '記録する',
+  preset = preset || {};
+  var x = n && n.x, me = store.st.server.me, other = me ? names()[2 - me.n] : '', mine = n ? me && isLiked(n.x['like' + me.n]) : !!preset.want;
+  var text = n ? n.text : preset.text !== undefined ? preset.text : postText(preset.title, preset.body);
+  // タグ列だけにあるタグは本文の末尾に書き出す（以後は本文で付け外しする）
+  var inText = extractTags(text).map(function(t) { return t.slice(1); }), extra = (n ? n.tags : preset.tags || []).filter(function(t) { return t !== WANT_TAG && !hasTag(inText, t); });
+  if (extra.length) text = text + (text ? '\n' : '') + extra.map(function(t) { return '#' + t; }).join(' ');
+  PF = { n: n, drafts: (preset.photos || []).slice(), ids: n ? splitList(n.x.photoIds) : [], removed: [], saved: false };
+  var v = { text: text, url: n ? n.url : preset.url || '', due: n ? n.due : preset.due || '', author: n ? n.author : myName() || names()[0] };
+  var el = openForm({
+    title: n ? '投稿を編集' : '追加', values: v, saveLabel: n ? '保存' : '記録する',
     head: n ? '' : addSwitch('memo'),
-    fields: [{ k: 'title', label: 'タイトル', ph: '気になるお店・イベント・覚えておきたいこと' }, { k: 'body', label: 'メモ', type: 'textarea' }, { k: 'url', label: 'URL', ph: 'https://' }, { k: 'due', label: '期限（イベントの終了日など）', type: 'date', half: true }, { k: 'author', label: '投稿者', type: 'select', options: names(), half: true }],
-    extra: '<label class="wantsw"><input type="checkbox" name="want"' + (mine ? ' checked' : '') + (me ? '' : ' disabled') + '><span>' + icon('heart') + '気になる（' + esc(myName() || '自分') + '）</span><small>' + esc(other ? (n && isLiked(n.x['like' + (3 - me.n)]) ? other + 'も気になる' : other + 'はまだ') : '') + '</small></label><div><span class="lbl">タグ</span>' + tagBox({ list: n ? n.tags.filter(function(t) { return t !== WANT_TAG; }) : (preset && preset.tags || []).slice(), skip: [WANT_TAG], weight: function(type) { return type === 'log' ? 0.2 : 1; } }) + '</div><div class="row"><button type="button" class="btn small" data-act="notePaste">貼り付け</button><button type="button" class="btn small" data-act="fetchMeta">URL から題名を取得</button></div>',
+    fields: [],
+    extra: '<div class="pwrite"><textarea name="text" rows="5" data-input="postText" aria-label="本文" placeholder="いまどうしてる？ 気になるものは？（# でタグ）">' + esc(v.text) + '</textarea><div id="hashSug" class="hashsug" role="listbox" hidden></div></div>' +
+      '<div class="ptools"><label class="tool want' + (mine ? ' on' : '') + '" title="気になる"><input type="checkbox" name="want" data-change="pfWant"' + (mine ? ' checked' : '') + (me ? '' : ' disabled') + '>' + icon('heart') + '<span>気になる</span></label>' +
+      '<button type="button" class="tool" data-act="hashKey" title="タグ">' + icon('hash') + '<span>タグ</span></button><label class="tool" title="写真">' + icon('camera') + '<span>写真</span><input type="file" accept="image/*" multiple data-change="pfFile" aria-label="写真を選ぶ"></label>' +
+      '<button type="button" class="tool" data-act="notePaste" title="貼り付け">' + icon('edit') + '<span>貼り付け</span></button><button type="button" class="tool tmore' + (v.url || v.due ? ' has' : '') + '" data-act="pfMore" aria-expanded="false" title="URL・期限・投稿者">' + icon('more') + '<span>詳細</span></button></div>' +
+      (other ? '<p class="muted pwho">' + esc(n && isLiked(n.x['like' + (3 - me.n)]) ? other + 'も気になる（押すと両想い）' : '') + '</p>' : '') +
+      '<div class="fphotos" id="pfPhotos"></div>' +
+      '<div class="pextra" id="pfMore" hidden><label><span>URL</span><input name="url" value="' + esc(v.url) + '" placeholder="https://" inputmode="url"></label><div class="row"><button type="button" class="btn small" data-act="fetchMeta">URL のページ名を本文に入れる</button></div>' +
+      '<label class="half"><span>期限（イベントの終了日など）</span><input type="date" name="due" value="' + esc(v.due) + '"></label><label class="half"><span>投稿者</span><select name="author">' + options(names(), v.author) + '</select></label></div>' +
+      (v.url || v.due ? '<p class="muted pmeta" data-act="pfMore">' + esc([v.due ? '期限 ' + v.due : '', v.url ? domainOf(v.url) || v.url : ''].filter(Boolean).join('・')) + '</p>' : ''),
     onDelete: n ? function() { trashItem(n.type, n.id, 'メモ'); } : null,
-    onSave: function(val) {
-      commitTagInput();
-      if (!val.title && !val.body && !val.url) { toast('内容を入力してください'); return false; }
-      var type = n ? n.type : 'memo', out = { title: val.title, url: val.url, due: val.due, author: val.author };
-      out[type === 'memo' ? 'content' : 'memo'] = val.body;
-      if (!n) { out.createdAt = nowStamp(); out.category = safeUrl(val.url) ? 'Webクリップ' : ''; }
-      var want = val.want === 'on', tags = TP.list.concat(writtenTags(type, x, out)), keep = n && me && isLiked(n.x['like' + (3 - me.n)]);
-      // 名前が付いていない「気になる」（どちらも押していない昔の行）は、触らなければそのまま残す
-      if (want || keep || (n && n.want && !mine && !isLiked(n.x.like1) && !isLiked(n.x.like2))) tags.push(WANT_TAG);
-      out.tags = tagsValue(type, Object.assign({}, x || {}, out), tags);
-      if (me && (!n || want !== !!mine)) out['like' + me.n] = want ? 'true' : '';
-      if (n) saveEdited(type, x, out);
-      else store.add('memo', out);
-      toast('保存しました');
-    }
+    onSave: function(val) { return savePost(val, mine); }
   });
-  drawTags();
-  if (!n && !v.title) topSheet().querySelector('[name=title]').focus();
+  el._onClose = function() { if (PF && !PF.saved) PF.drafts.forEach(photoDel); PF = null; };
+  var ta = el.querySelector('[name=text]');
+  drawPfPhotos();
+  if (!n) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
 }
+function savePost(val, mine) {
+  var n = PF.n, me = store.st.server.me, type = n ? n.type : 'memo', x = n && n.x, text = val.text || '';
+  var keep = PF.ids.filter(function(i) { return PF.removed.indexOf(i) < 0; });
+  if (!text && !val.url && !keep.length && !PF.drafts.length) { toast('内容を入力してください'); return false; }
+  var out = { title: '', url: val.url, due: val.due, author: val.author };
+  out[type === 'memo' ? 'content' : 'memo'] = text;
+  if (!n) { out.createdAt = nowStamp(); out.category = ''; }
+  var want = val.want === 'on', other = n && me && isLiked(n.x['like' + (3 - me.n)]);
+  // タグは本文の #タグ ＋「気になる」。本文から消した分類は「!名前」で隠す
+  var chosen = extractTags(text).map(function(t) { return cleanTag(t.slice(1)); });
+  if (want || other || (n && n.want && !mine && !isLiked(n.x.like1) && !isLiked(n.x.like2))) chosen.push(WANT_TAG);
+  out.tags = tagsValue(type, Object.assign({}, x || {}, out), chosen);
+  if (me && (!n || want !== !!mine)) out['like' + me.n] = want ? 'true' : '';
+  if (n && PF.removed.length) out.photoIds = keep.join(',');
+  var id = n ? n.id : store.newId('memo');
+  if (n) saveEdited(type, x, out); else store.add('memo', out, id);
+  PF.saved = true;
+  var drafts = PF.drafts.slice(), gone = PF.removed.slice();
+  if (drafts.length) attachPhotos(drafts, id).then(function() { renderSoon(); return store.flush(); }).then(uploadPhotos);
+  if (gone.length) store.raw('trashPhotos', { ids: gone });
+  toast('保存しました');
+}
+function drawPfPhotos() {
+  var box = $('pfPhotos');
+  if (!box || !PF) return;
+  var l = PF.ids.filter(function(i) { return PF.removed.indexOf(i) < 0; }).map(function(i) { return ['ids', i]; }).concat(PF.drafts.map(function(i) { return ['drafts', i]; }));
+  box.innerHTML = l.map(function(f) { return '<div>' + photoTag({ id: f[1] }, 'thumb') + '<button type="button" class="x" data-act="pfDel" data-kind="' + f[0] + '" data-key="' + esc(f[1]) + '" aria-label="写真を外す">' + icon('close') + '</button></div>'; }).join('');
+  box.hidden = !l.length;
+  watchPhotos(box);
+}
+INPUT.pfFile = function(el) {
+  var files = [].slice.call(el.files || []), me = PF;
+  el.value = '';
+  files.reduce(function(p, f) { return p.then(function() { return preparePhoto(f); }).then(function(r) { if (PF !== me) { photoDel(r.id); return; } me.drafts.push(r.id); drawPfPhotos(); }, function() { toast('読み込めない写真がありました'); }); }, Promise.resolve());
+};
+ACT.pfDel = function(el) {
+  var k = el.dataset.key;
+  if (el.dataset.kind === 'drafts') { PF.drafts = PF.drafts.filter(function(i) { return i !== k; }); photoDel(k); } else PF.removed.push(k);
+  drawPfPhotos();
+};
+
+// ---- # を押すとタグの一覧が下に並ぶ（打った文字で絞り込む） ----
+var HASH_RE = /(^|[\s　、。,.!?！？()（）「」『』【】])[#＃]([^\s　#＃]{0,30})$/;
+function hashToken(ta) { var m = HASH_RE.exec(ta.value.slice(0, ta.selectionStart)); return m ? { q: m[2], at: ta.selectionStart - m[2].length - 1 } : null; }
+function hashCandidates(q, used) {
+  return tagStats().filter(function(s) { return s.tag !== WANT_TAG && !hasTag(used, s.tag) && (!q || s.tag.toLowerCase().indexOf(q.toLowerCase()) >= 0); }).slice(0, 40);
+}
+function drawHashSug(ta) {
+  var box = $('hashSug'), t = hashToken(ta);
+  if (!box) return;
+  if (!t) { box.hidden = true; return; }
+  var used = extractTags(ta.value).map(function(x) { return x.slice(1); }).filter(function(x) { return !t.q || !sameTag(x, t.q); }), l = hashCandidates(t.q, used);
+  box.innerHTML = (t.q && !l.some(function(s) { return sameTag(s.tag, t.q); }) ? '<button type="button" class="hopt new" role="option" data-act="hashPick" data-tag="' + esc(cleanTag(t.q)) + '">#' + esc(cleanTag(t.q)) + '<small>新しく作る</small></button>' : '') + l.map(function(s) { return '<button type="button" class="hopt" role="option" data-act="hashPick" data-tag="' + esc(s.tag) + '">#' + esc(s.tag) + '<small>' + s.n + '</small></button>'; }).join('');
+  box.hidden = !box.innerHTML;
+}
+INPUT.postText = function(el, e) { if (!e || !e.isComposing) drawHashSug(el); };
+ACT.hashPick = function(el) {
+  var ta = topSheet().querySelector('[name=text]'), t = ta && hashToken(ta);
+  if (!t) return;
+  var before = ta.value.slice(0, t.at), after = ta.value.slice(ta.selectionStart), ins = '#' + el.dataset.tag + ' ';
+  ta.value = before + ins + after.replace(/^[ 　]/, '');
+  ta.focus(); ta.setSelectionRange(before.length + ins.length, before.length + ins.length);
+  drawHashSug(ta);
+};
+ACT.hashKey = function() {
+  var ta = topSheet().querySelector('[name=text]');
+  if (!ta) return;
+  var s = ta.selectionStart, before = ta.value.slice(0, s), ins = (before && !/[\s　]$/.test(before) ? ' ' : '') + '#';
+  ta.value = before + ins + ta.value.slice(ta.selectionEnd);
+  ta.focus(); ta.setSelectionRange(s + ins.length, s + ins.length);
+  drawHashSug(ta);
+};
+ACT.pfMore = function() { var m = $('pfMore'), b = topSheet().querySelector('[data-act=pfMore].tool'); m.hidden = !m.hidden; if (b) b.setAttribute('aria-expanded', String(!m.hidden)); var p = topSheet().querySelector('.pmeta'); if (p) p.hidden = !m.hidden; };
+INPUT.pfWant = function(el) { el.closest('.tool').classList.toggle('on', el.checked); };
 // コピーした内容を貼り付ける（iPhone は共有先になれないため）
 ACT.notePaste = function(el) {
   var f = el.form;
   var put = function(t) {
     var m = String(t || '').match(/https?:\/\/\S+/), rest = String(t || '').replace(m ? m[0] : '', '').trim();
     if (m) f.elements.url.value = m[0];
-    if (rest) { if (!f.elements.title.value && rest.length <= 60 && rest.indexOf('\n') < 0) f.elements.title.value = rest; else f.elements.body.value = [f.elements.body.value, rest].filter(Boolean).join('\n'); }
+    if (rest) f.elements.text.value = [f.elements.text.value, rest].filter(Boolean).join('\n');
+    if (m && !rest) fillMeta(f, null, true);
   };
   if (navigator.clipboard && navigator.clipboard.readText) navigator.clipboard.readText().then(put).catch(function() { toast('入力欄を長押しして貼り付けてください'); });
   else toast('入力欄を長押しして貼り付けてください');
@@ -1714,17 +1863,19 @@ ACT.memoMore = function() { MV.shown += 40; RENDER.memoList(); };
 ACT.fetchMeta = function(el) { fillMeta(el.form, el, false); };
 // quiet: 共有から開いたときの自動取得（失敗しても知らせない。題名が URL だけなら置き換える）
 function fillMeta(f, el, quiet) {
-  var url = safeUrl(f.elements.url.value), title = f.elements.title;
+  var url = safeUrl(f.elements.url.value), title = f.elements.title || f.elements.text, asText = !f.elements.title;
   if (!/^https:/i.test(url)) { if (!quiet) toast('https の URL を入力してください'); return Promise.resolve(); }
   if (el) el.disabled = true;
   var before = title.value, isUrl = /^\s*https?:\/\//.test(before);
+  var ph = title.placeholder;
   if (quiet) title.placeholder = '題名を取得しています…';
   return callApi('fetchWebMetadata', { url: url }).then(function(r) {
     var body = f.elements.body || f.elements.note;
-    if (r.title && (!title.value || (isUrl && title.value === before))) title.value = r.title;
-    if (r.description && body && !body.value) body.value = r.description;
+    if (asText) { if (r.title && title.value.indexOf(r.title) < 0) title.value = r.title + (title.value ? '\n' + title.value : ''); }
+    else if (r.title && (!title.value || (isUrl && title.value === before))) title.value = r.title;
+    if (!asText && r.description && body && !body.value) body.value = r.description;
     if (!r.title && !quiet) toast('題名が見つかりません');
-  }).catch(function(e) { if (!quiet) toast(e.message); }).then(function() { if (el) el.disabled = false; title.placeholder = ''; });
+  }).catch(function(e) { if (!quiet) toast(e.message); }).then(function() { if (el) el.disabled = false; title.placeholder = ph; });
 }
 
 // ============================================================
@@ -2063,11 +2214,14 @@ ACT.settings = function() {
   var st = store.st, pend = Object.keys(pendingPhotos).reduce(function(n, k) { return n + pendingPhotos[k].length; }, 0) - failedPhotos.length, tr = TYPES.reduce(function(n, t) { return n + store.trashed(t).length; }, 0);
   openSheet('設定', '<div class="card"><div class="row between"><b>' + (lsGet(KEY_TOKEN) ? (authRejected ? 'トークンが一致しません' : '接続済み' + (myName() ? '（' + esc(myName()) + '）' : '')) : '未接続') + '</b><button type="button" class="btn small" data-act="connect">接続トークン</button></div><p class="muted">最終同期 ' + esc(st.server.syncedAt || '-') + '・未送信 ' + st.queue.length + ' 件・未送信の写真 ' + pend + ' 枚</p><button type="button" class="btn small" data-act="sync">今すぐ同期</button></div>' +
     (st.failed.length || failedPhotos.length ? '<div class="card"><b>送信できなかったもの</b><p class="muted">内容はこの端末に残っています。</p>' + st.failed.map(function(op) { return '<div class="item" style="flex-wrap:wrap"><div class="grow"><div class="ell">' + esc(opLabel(op)) + '</div><div class="muted">' + esc(op.error) + '</div><details><summary class="muted">内容</summary><div class="text">' + esc(Object.keys(op.set || {}).map(function(k) { return op.set[k] ? k + ': ' + op.set[k] : ''; }).filter(Boolean).join('\n')) + '</div></details></div><button type="button" class="btn small" data-act="failRetry" data-id="' + esc(op.qid) + '">再送</button><button type="button" class="btn small danger" data-act="failDrop" data-id="' + esc(op.qid) + '">破棄</button></div>'; }).join('') + failedPhotos.map(function(p) { return '<div class="item"><div class="thumb">' + photoTag({ id: p.id }, 'thumb') + '</div><div class="grow muted">写真：' + esc(p.error) + '</div><button type="button" class="btn small" data-act="phRetry" data-id="' + esc(p.id) + '">再送</button><button type="button" class="btn small danger" data-act="phDrop" data-id="' + esc(p.id) + '">破棄</button></div>'; }).join('') + '</div>' : '') +
-    '<div class="card"><label><span class="lbl">起動したときの画面</span><select data-change="startTab">' + options([['log', 'ログ'], ['plan', 'プラン'], ['memo', 'メモ']].concat(FEATURES.out ? [['out', 'おでかけ']] : []), FEATURES[prefs().start] === false ? 'log' : prefs().start || 'log') + '</select></label></div>' +
+    '<div class="card"><label><span class="lbl">起動したときの画面</span><select data-change="startTab">' + options([['log', 'ログ'], ['plan', 'プラン'], ['memo', 'メモ']].concat(FEATURES.out ? [['out', 'おでかけ']] : []), FEATURES[prefs().start] === false ? 'log' : prefs().start || 'log') + '</select></label><label><span class="lbl">記録ボタンの位置</span><select data-change="fabSide">' + options([['right', '右下'], ['left', '左下（左手で押しやすい）']], prefs().fab === 'left' ? 'left' : 'right') + '</select></label></div>' +
     '<button type="button" class="btn more" data-act="trashBox">ゴミ箱（' + tr + '）</button>' + (FEATURES.out ? '<button type="button" class="btn more" data-act="handover">旧アプリのデータを取り込む</button>' : '') + '<p class="muted">版 ' + esc(window.APP_VERSION || 'preview') + '</p>');
 };
 function reopenSettings() { closeSheet(); ACT.settings(); }
 INPUT.startTab = function(el) { setPref('start', el.value); };
+INPUT.fabSide = function(el) { setPref('fab', el.value); applyFab(); };
+function applyFab() { document.body.classList.toggle('fab-left', prefs().fab === 'left'); }
+applyFab();
 ACT.failRetry = function(el) { store.retryFailed(el.dataset.id); reopenSettings(); };
 // 取り返しがつかないので 2 回押させる
 function twice(el, fn) { if (el.dataset.sure) return fn(); el.dataset.sure = '1'; el.textContent = '本当に破棄'; }
