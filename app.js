@@ -1292,6 +1292,106 @@ function tagButtons(list) { return list.map(function(t) { return '<button type="
 // ログもメモも、タグは本文に #タグ と書く（# の候補は Mod_Memo の hashCandidates。よく使うタグはピン留めできる）
 
 // ============================================================
+// Core_Md : 書式つきの本文（手帖のページとログの本文で共通）
+// 書き方: 「## 見出し」「- 箇条書き」「1. 番号」「[ ] チェック」「A | B | C で表」。表示（mdHtml）と入力のボタン（mdTools）
+// ============================================================
+// ---- 表示 ----
+function wikiCells(line) { var c = String(line).split('|').map(function(t) { return t.trim(); }); if (c.length > 1 && c[0] === '') c.shift(); if (c.length > 1 && c[c.length - 1] === '') c.pop(); return c; }
+function isTableLine(t) { return t.indexOf('|') >= 0 && !/^https?:\/\/\S+$/.test(t.trim()) && wikiCells(t).length >= 2; }
+// 表のセルが名前ならその人の色で。担当の列があれば、人ごとの数を下に出す
+function wikiTable(rows) {
+  rows = rows.filter(function(r) { return !/^[\s|:\-]+$/.test(r); });
+  if (!rows.length) return '';
+  var head = wikiCells(rows[0]), body = rows.slice(1).map(wikiCells), dn = dispNames(), keys = names(), col = head.indexOf('担当'), cnt = {};
+  var who = function(t) { var i = dn.indexOf(t); if (i < 0) i = keys.indexOf(t); return i >= 0 ? i + 1 : t === 'ふたり' ? 3 : 0; };
+  var cell = function(t) { var w = who(t); return w ? '<span class="wwho w' + w + '">' + esc(t) + '</span>' : richText(t, []); };
+  if (col >= 0) body.forEach(function(r) { var w = who(r[col] || ''); if (w) cnt[w] = (cnt[w] || 0) + 1; });
+  return '<div class="wtable"><table><thead><tr>' + head.map(function(t) { return '<th>' + esc(t) + '</th>'; }).join('') + '</tr></thead><tbody>' + body.map(function(r) { return '<tr>' + head.map(function(_, i) { return '<td>' + cell(r[i] || '') + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>' +
+    (Object.keys(cnt).length ? '<p class="wsum">担当の数　' + [1, 2, 3].filter(function(w) { return cnt[w]; }).map(function(w) { return '<span class="wwho w' + w + '">' + esc(w === 3 ? 'ふたり' : dn[w - 1]) + '</span> ' + cnt[w]; }).join('・') + '</p>' : '');
+}
+// 書式つきの本文（手帖とログで共通）。photos を渡すと [写真N] をその位置に出す。check = チェックを押して付け外しできる（手帖だけ）
+var MD_LINE = /^(#{2,3}\s+\S|[-*]\s+\S|\d+[.．)]\s+\S|\[( |x|X)?\]\s)/;
+function hasMd(text) { return String(text || '').split('\n').some(function(l) { var t = l.trim(); return MD_LINE.test(t) || isTableLine(t); }); }
+function mdHtml(body, photos, size, check) {
+  var rt = function(t) { return richText(t, photos || [], size); };
+  var lines = String(body || '').split('\n'), h = '', list = '', i = 0, m;
+  var close = function() { if (list) { h += '</' + list + '>'; list = ''; } };
+  var open = function(t) { if (list !== t) { close(); h += '<' + t + ' class="wl">'; list = t; } };
+  while (i < lines.length) {
+    var l = lines[i], t = l.trim();
+    if (isTableLine(t)) { close(); var rows = []; while (i < lines.length && isTableLine(lines[i].trim())) rows.push(lines[i++]); h += wikiTable(rows); continue; }
+    if ((m = /^(#{2,3})\s+(.+)$/.exec(t))) { close(); h += m[1].length === 2 ? '<h3 class="wh">' + rt(m[2]) + '</h3>' : '<h4 class="wh">' + rt(m[2]) + '</h4>'; }
+    else if ((m = /^\[( |x|X)?\]\s*(.*)$/.exec(t))) { close(); var on = !!m[1] && m[1] !== ' '; h += check ? '<button type="button" class="wck' + (on ? ' on' : '') + '" data-act="wikiCheck" data-line="' + i + '" aria-pressed="' + on + '"><i>' + icon('check') + '</i><span>' + rt(m[2]) + '</span></button>' : '<div class="wck still' + (on ? ' on' : '') + '"><i>' + icon('check') + '</i><span>' + rt(m[2]) + '</span></div>'; }
+    else if ((m = /^[-・*]\s+(.*)$/.exec(t))) { open('ul'); h += '<li>' + rt(m[1]) + '</li>'; }
+    else if ((m = /^(\d+)[.．)]\s+(.*)$/.exec(t))) { if (list !== 'ol' && m[1] !== '1') { close(); h += '<ol class="wl" start="' + Number(m[1]) + '">'; list = 'ol'; } else open('ol'); h += '<li>' + rt(m[2]) + '</li>'; }
+    else if (!t) { close(); h += '<div class="wsp"></div>'; }
+    else { close(); h += '<p>' + rt(l) + '</p>'; }
+    i++;
+  }
+  close();
+  return h;
+}
+// チェックの行を付け外しした本文
+function toggleCheck(body, line) {
+  var l = String(body || '').split('\n');
+  if (l[line] === undefined) return body;
+  l[line] = l[line].replace(/^(\s*)\[( |x|X)?\]/, function(m, sp, v) { return sp + (v && v !== ' ' ? '[ ]' : '[x]'); });
+  return l.join('\n');
+}
+
+// ---- 入力のボタン ----
+// 書式のボタン（手帖のページとログの本文で共通）。ta = 入れる先の textarea の name
+function mdTools(ta, table) {
+  return '<div class="row wtools" role="toolbar" aria-label="書式"><button type="button" class="btn small" data-act="mdDate" data-ta="' + ta + '">日付</button>' + [['## ', '見出し'], ['- ', '箇条書き'], ['1. ', '番号'], ['[ ] ', 'チェック']].concat(table ? [['項目 | 担当 | メモ\n', '表']] : [['項目 | メモ\n', '表']]).map(function(b) { return '<button type="button" class="btn small" data-act="wikiIns" data-ta="' + ta + '" data-v="' + esc(b[0]) + '">' + b[1] + '</button>'; }).join('') + '</div>';
+}
+// 書式の印をカーソルの行の頭に入れる（表・日付はその位置に 1 行）
+ACT.wikiIns = function(el) { mdInsert(el.form.elements[el.dataset.ta || 'body'], el.dataset.v); };
+// すでに印がある行は入れ替える。番号は同じ見出しの中で通し（1. → 2. → 3.。間に文章があっても続く）
+// 文章を書いた箇条書き・番号・チェックの行で同じボタンを押すと、次の行に次の項目を始める
+var MD_HEAD = /^(#{2,3}\s+|[-*・]\s+|\d+[.．)]\s+|\[( |x|X)?\]\s*)/;
+var MD_KIND = function(t) { return /^\d/.test(t) ? 'num' : /^\[/.test(t) ? 'check' : /^#/.test(t) ? 'head' : t ? 'list' : ''; };
+function mdApply(v, s, mark) {
+  var head = v.lastIndexOf('\n', s - 1) + 1;
+  if (mark.indexOf('\n') >= 0) { var ins = (s > head ? '\n' : '') + mark; return { v: v.slice(0, s) + ins + v.slice(s), s: s + ins.length }; }
+  var end = v.indexOf('\n', head); if (end < 0) end = v.length;
+  var line = v.slice(head, end), old = (MD_HEAD.exec(line) || [''])[0], kind = MD_KIND(mark);
+  if (kind !== 'head' && MD_KIND(old) === kind && line.slice(old.length).trim()) {
+    var next = kind === 'num' ? nextNum(v.slice(0, end) + '\n', end + 1) + '. ' : kind === 'check' ? '[ ] ' : mark;
+    return { v: v.slice(0, end) + '\n' + next + v.slice(end), s: end + 1 + next.length };
+  }
+  if (kind === 'num') mark = nextNum(v, head) + '. ';
+  return { v: v.slice(0, head) + mark + v.slice(head + old.length), s: Math.max(head + mark.length, s - old.length + mark.length) };
+}
+// head より上を見出しまでさかのぼり、最後の番号の次（なければ 1）
+function nextNum(v, head) {
+  var lines = v.slice(0, head).split('\n'); lines.pop();
+  for (var i = lines.length - 1; i >= 0; i--) { var t = lines[i].trim(), m = /^(\d+)[.．)]\s/.exec(t); if (m) return Number(m[1]) + 1; if (/^#{2,3}\s/.test(t)) break; }
+  return 1;
+}
+function mdInsert(ta, mark) {
+  var r = mdApply(ta.value, ta.selectionStart, mark);
+  ta.value = r.v; ta.focus(); ta.setSelectionRange(r.s, r.s);
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+}
+// 日付の見出し（## 11/30（月））。上に日付の見出しがあればその翌日（旅行の 2 日目・3 日目…）、なければ base（ログの日付・手帖は今日）
+var WDAY = '日月火水木金土';
+function dateHead(d) { return '## ' + (d.getMonth() + 1) + '/' + d.getDate() + '（' + WDAY[d.getDay()] + '）'; }
+function nextDate(before, base) {
+  var re = /(\d{1,2})\/(\d{1,2})（[日月火水木金土]）/g, m, last = null;
+  while ((m = re.exec(before)) !== null) last = m;
+  if (!last) return new Date(base.getFullYear(), base.getMonth(), base.getDate());
+  var d = new Date(base.getFullYear(), Number(last[1]) - 1, Number(last[2]));
+  if (d - base > 183 * 864e5) d.setFullYear(d.getFullYear() - 1); else if (base - d > 183 * 864e5) d.setFullYear(d.getFullYear() + 1);
+  d.setDate(d.getDate() + 1); return d;
+}
+ACT.mdDate = function(el) {
+  var ta = el.form.elements[el.dataset.ta || 'body'], ts = el.form.elements.timestamp ? el.form.elements.timestamp.value : el.dataset.ta === 'memo' && LF ? LF.v.timestamp : '';
+  var base = ts ? new Date(String(ts).slice(0, 10).replace(/-/g, '/')) : new Date();
+  if (isNaN(base)) base = new Date();
+  mdInsert(ta, dateHead(nextDate(ta.value.slice(0, ta.selectionStart), base)) + '\n');
+};
+
+// ============================================================
 // Mod_Photo : 写真の編集（回転・傾き・切り抜き・明るさや色・被写体ごとのおまかせ）
 // 端末の中だけで描き直す（外の部品・通信なし）。編集できるのは、まだ送っていない写真（drafts）
 // 元の写真（p.orig）と編集の値（p.edit）を端末に残すので、何度直しても画質は落ちない。送ったら元は消す
@@ -3746,50 +3846,8 @@ function wikiExcerpt(body) {
 }
 function wikiWho(x) { var n = Number(x.editedBy) || authorNo(x.author); return n ? person(n).name : dispName(x.author); }
 
-// ---- 本文の表示 ----
-function wikiCells(line) { var c = String(line).split('|').map(function(t) { return t.trim(); }); if (c.length > 1 && c[0] === '') c.shift(); if (c.length > 1 && c[c.length - 1] === '') c.pop(); return c; }
-function isTableLine(t) { return t.indexOf('|') >= 0 && !/^https?:\/\/\S+$/.test(t.trim()) && wikiCells(t).length >= 2; }
-// 表のセルが名前ならその人の色で。担当の列があれば、人ごとの数を下に出す
-function wikiTable(rows) {
-  rows = rows.filter(function(r) { return !/^[\s|:\-]+$/.test(r); });
-  if (!rows.length) return '';
-  var head = wikiCells(rows[0]), body = rows.slice(1).map(wikiCells), dn = dispNames(), keys = names(), col = head.indexOf('担当'), cnt = {};
-  var who = function(t) { var i = dn.indexOf(t); if (i < 0) i = keys.indexOf(t); return i >= 0 ? i + 1 : t === 'ふたり' ? 3 : 0; };
-  var cell = function(t) { var w = who(t); return w ? '<span class="wwho w' + w + '">' + esc(t) + '</span>' : richText(t, []); };
-  if (col >= 0) body.forEach(function(r) { var w = who(r[col] || ''); if (w) cnt[w] = (cnt[w] || 0) + 1; });
-  return '<div class="wtable"><table><thead><tr>' + head.map(function(t) { return '<th>' + esc(t) + '</th>'; }).join('') + '</tr></thead><tbody>' + body.map(function(r) { return '<tr>' + head.map(function(_, i) { return '<td>' + cell(r[i] || '') + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>' +
-    (Object.keys(cnt).length ? '<p class="wsum">担当の数　' + [1, 2, 3].filter(function(w) { return cnt[w]; }).map(function(w) { return '<span class="wwho w' + w + '">' + esc(w === 3 ? 'ふたり' : dn[w - 1]) + '</span> ' + cnt[w]; }).join('・') + '</p>' : '');
-}
+// 本文の表示と書式のボタンは Core_Md.js（ログと共通）
 function wikiHtml(body) { return mdHtml(body, [], '', true); }
-// 書式つきの本文（手帖とログで共通）。photos を渡すと [写真N] をその位置に出す。check = チェックを押して付け外しできる（手帖だけ）
-var MD_LINE = /^(#{2,3}\s+\S|[-*]\s+\S|\d+[.．)]\s+\S|\[( |x|X)?\]\s)/;
-function hasMd(text) { return String(text || '').split('\n').some(function(l) { var t = l.trim(); return MD_LINE.test(t) || isTableLine(t); }); }
-function mdHtml(body, photos, size, check) {
-  var rt = function(t) { return richText(t, photos || [], size); };
-  var lines = String(body || '').split('\n'), h = '', list = '', i = 0, m;
-  var close = function() { if (list) { h += '</' + list + '>'; list = ''; } };
-  var open = function(t) { if (list !== t) { close(); h += '<' + t + ' class="wl">'; list = t; } };
-  while (i < lines.length) {
-    var l = lines[i], t = l.trim();
-    if (isTableLine(t)) { close(); var rows = []; while (i < lines.length && isTableLine(lines[i].trim())) rows.push(lines[i++]); h += wikiTable(rows); continue; }
-    if ((m = /^(#{2,3})\s+(.+)$/.exec(t))) { close(); h += m[1].length === 2 ? '<h3 class="wh">' + rt(m[2]) + '</h3>' : '<h4 class="wh">' + rt(m[2]) + '</h4>'; }
-    else if ((m = /^\[( |x|X)?\]\s*(.*)$/.exec(t))) { close(); var on = !!m[1] && m[1] !== ' '; h += check ? '<button type="button" class="wck' + (on ? ' on' : '') + '" data-act="wikiCheck" data-line="' + i + '" aria-pressed="' + on + '"><i>' + icon('check') + '</i><span>' + rt(m[2]) + '</span></button>' : '<div class="wck still' + (on ? ' on' : '') + '"><i>' + icon('check') + '</i><span>' + rt(m[2]) + '</span></div>'; }
-    else if ((m = /^[-・*]\s+(.*)$/.exec(t))) { open('ul'); h += '<li>' + rt(m[1]) + '</li>'; }
-    else if ((m = /^(\d+)[.．)]\s+(.*)$/.exec(t))) { if (list !== 'ol' && m[1] !== '1') { close(); h += '<ol class="wl" start="' + Number(m[1]) + '">'; list = 'ol'; } else open('ol'); h += '<li>' + rt(m[2]) + '</li>'; }
-    else if (!t) { close(); h += '<div class="wsp"></div>'; }
-    else { close(); h += '<p>' + rt(l) + '</p>'; }
-    i++;
-  }
-  close();
-  return h;
-}
-// チェックの行を付け外しした本文
-function toggleCheck(body, line) {
-  var l = String(body || '').split('\n');
-  if (l[line] === undefined) return body;
-  l[line] = l[line].replace(/^(\s*)\[( |x|X)?\]/, function(m, sp, v) { return sp + (v && v !== ' ' ? '[ ]' : '[x]'); });
-  return l.join('\n');
-}
 
 // ---- 一覧 ----
 // 手帖のタブ: 上で「買い物ボード」と「ページ」を切り替える（端末ごとに覚える）
@@ -3860,56 +3918,6 @@ function wikiForm(x, preset) {
     '<div class="form-foot stick wfoot">' + mdTools('body', true) + '<div class="row wbtns"><button type="button" class="btn" data-act="closeSheet">やめる</button><button type="submit" class="btn primary">保存</button></div></div></form>', { form: 'wikiForm', save: '保存', onClose: function() { WF = null; } });
   if (!x) topSheet().querySelector('[name=' + (v.title ? 'body' : 'title') + ']').focus();
 }
-// 書式のボタン（手帖のページとログの本文で共通）。ta = 入れる先の textarea の name
-function mdTools(ta, table) {
-  return '<div class="row wtools" role="toolbar" aria-label="書式"><button type="button" class="btn small" data-act="mdDate" data-ta="' + ta + '">日付</button>' + [['## ', '見出し'], ['- ', '箇条書き'], ['1. ', '番号'], ['[ ] ', 'チェック']].concat(table ? [['項目 | 担当 | メモ\n', '表']] : [['項目 | メモ\n', '表']]).map(function(b) { return '<button type="button" class="btn small" data-act="wikiIns" data-ta="' + ta + '" data-v="' + esc(b[0]) + '">' + b[1] + '</button>'; }).join('') + '</div>';
-}
-// 書式の印をカーソルの行の頭に入れる（表・日付はその位置に 1 行）
-ACT.wikiIns = function(el) { mdInsert(el.form.elements[el.dataset.ta || 'body'], el.dataset.v); };
-// すでに印がある行は入れ替える。番号は同じ見出しの中で通し（1. → 2. → 3.。間に文章があっても続く）
-// 文章を書いた箇条書き・番号・チェックの行で同じボタンを押すと、次の行に次の項目を始める
-var MD_HEAD = /^(#{2,3}\s+|[-*・]\s+|\d+[.．)]\s+|\[( |x|X)?\]\s*)/;
-var MD_KIND = function(t) { return /^\d/.test(t) ? 'num' : /^\[/.test(t) ? 'check' : /^#/.test(t) ? 'head' : t ? 'list' : ''; };
-function mdApply(v, s, mark) {
-  var head = v.lastIndexOf('\n', s - 1) + 1;
-  if (mark.indexOf('\n') >= 0) { var ins = (s > head ? '\n' : '') + mark; return { v: v.slice(0, s) + ins + v.slice(s), s: s + ins.length }; }
-  var end = v.indexOf('\n', head); if (end < 0) end = v.length;
-  var line = v.slice(head, end), old = (MD_HEAD.exec(line) || [''])[0], kind = MD_KIND(mark);
-  if (kind !== 'head' && MD_KIND(old) === kind && line.slice(old.length).trim()) {
-    var next = kind === 'num' ? nextNum(v.slice(0, end) + '\n', end + 1) + '. ' : kind === 'check' ? '[ ] ' : mark;
-    return { v: v.slice(0, end) + '\n' + next + v.slice(end), s: end + 1 + next.length };
-  }
-  if (kind === 'num') mark = nextNum(v, head) + '. ';
-  return { v: v.slice(0, head) + mark + v.slice(head + old.length), s: Math.max(head + mark.length, s - old.length + mark.length) };
-}
-// head より上を見出しまでさかのぼり、最後の番号の次（なければ 1）
-function nextNum(v, head) {
-  var lines = v.slice(0, head).split('\n'); lines.pop();
-  for (var i = lines.length - 1; i >= 0; i--) { var t = lines[i].trim(), m = /^(\d+)[.．)]\s/.exec(t); if (m) return Number(m[1]) + 1; if (/^#{2,3}\s/.test(t)) break; }
-  return 1;
-}
-function mdInsert(ta, mark) {
-  var r = mdApply(ta.value, ta.selectionStart, mark);
-  ta.value = r.v; ta.focus(); ta.setSelectionRange(r.s, r.s);
-  ta.dispatchEvent(new Event('input', { bubbles: true }));
-}
-// 日付の見出し（## 11/30（月））。上に日付の見出しがあればその翌日（旅行の 2 日目・3 日目…）、なければ base（ログの日付・手帖は今日）
-var WDAY = '日月火水木金土';
-function dateHead(d) { return '## ' + (d.getMonth() + 1) + '/' + d.getDate() + '（' + WDAY[d.getDay()] + '）'; }
-function nextDate(before, base) {
-  var re = /(\d{1,2})\/(\d{1,2})（[日月火水木金土]）/g, m, last = null;
-  while ((m = re.exec(before)) !== null) last = m;
-  if (!last) return new Date(base.getFullYear(), base.getMonth(), base.getDate());
-  var d = new Date(base.getFullYear(), Number(last[1]) - 1, Number(last[2]));
-  if (d - base > 183 * 864e5) d.setFullYear(d.getFullYear() - 1); else if (base - d > 183 * 864e5) d.setFullYear(d.getFullYear() + 1);
-  d.setDate(d.getDate() + 1); return d;
-}
-ACT.mdDate = function(el) {
-  var ta = el.form.elements[el.dataset.ta || 'body'], ts = el.form.elements.timestamp ? el.form.elements.timestamp.value : el.dataset.ta === 'memo' && LF ? LF.v.timestamp : '';
-  var base = ts ? new Date(String(ts).slice(0, 10).replace(/-/g, '/')) : new Date();
-  if (isNaN(base)) base = new Date();
-  mdInsert(ta, dateHead(nextDate(ta.value.slice(0, ta.selectionStart), base)) + '\n');
-};
 SUBMIT.wikiSave = function(f) {
   var val = { title: f.elements.title.value.trim().slice(0, 60), section: f.elements.section.value, body: f.elements.body.value.replace(/\s+$/, '') };
   if (!val.title) { toast('題名を入れてください'); return; }
