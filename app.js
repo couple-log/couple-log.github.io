@@ -1675,13 +1675,16 @@ RENDER.logList = function() {
 };
 
 // 長い文章は畳み、「続きを読む」で全部を開く（畳む必要があるときだけボタンを出す）
+// ログの本文: 書式（## 見出し・- 箇条書き・表など）を使っていれば手帖と同じ形で、そうでなければこれまでどおり
+function logText(text, photos, size) { return hasMd(text) ? mdHtml(text, photos, size) : richText(text, photos, size); }
+function mdCls(text) { return hasMd(text) ? ' mdtext' : ''; }
 function longText(text, photos, key, lines, size) {
   if (!text) return '';
   var open = LV.long[key];
   var m = /^log:(.+)$/.exec(key);
   // ログの記事は、押すと詳細を開く（折り畳んだ続きもそこで読む）
-  if (m) return '<div class="long"><div class="text tap" style="--lines:' + lines + '" data-act="logOpen" data-id="' + esc(m[1]) + '">' + richText(text, photos, size) + '</div><button type="button" class="morelink" data-act="logOpen" data-id="' + esc(m[1]) + '" hidden>続きを読む</button></div>';
-  return '<div class="long' + (open ? ' open' : '') + '"><div class="text" style="--lines:' + lines + '">' + richText(text, photos, size) + '</div><button type="button" class="morelink" data-act="longToggle" data-key="' + esc(key) + '"' + (open ? '' : ' hidden') + '>' + (open ? '閉じる' : '続きを読む') + '</button></div>';
+  if (m) return '<div class="long"><div class="text tap' + mdCls(text) + '" style="--lines:' + lines + '" data-act="logOpen" data-id="' + esc(m[1]) + '">' + logText(text, photos, size) + '</div><button type="button" class="morelink" data-act="logOpen" data-id="' + esc(m[1]) + '" hidden>続きを読む</button></div>';
+  return '<div class="long' + (open ? ' open' : '') + '"><div class="text' + mdCls(text) + '" style="--lines:' + lines + '">' + logText(text, photos, size) + '</div><button type="button" class="morelink" data-act="longToggle" data-key="' + esc(key) + '"' + (open ? '' : ' hidden') + '>' + (open ? '閉じる' : '続きを読む') + '</button></div>';
 }
 function checkLong(root) { root.querySelectorAll('.long:not(.open)').forEach(function(el) { var t = el.firstChild, over = t.scrollHeight > t.clientHeight + 2; el.lastChild.hidden = !over; el.classList.toggle('clip', over); }); tagEdges(root.parentNode || root); }
 ACT.longToggle = function(el) {
@@ -1700,7 +1703,7 @@ function photoFlow(x, p, key, lines, size) {
   var placed = placedPhotos(x.memo, p.length), rest = p.map(function(_, i) { return i; }).filter(function(i) { return placed.indexOf(i) < 0; });
   var cell = function(i) { return '<div data-act="lightbox" data-i="' + i + '">' + photoTag(p[i], 'thumb') + '</div>'; };
   var lead = !placed.length && rest.length ? rest.shift() : -1;
-  return (lead >= 0 ? '<div class="lead-photo">' + cell(lead) + '</div>' : '') + (key ? longText(x.memo, p, key, placed.length ? 14 : lines, size) : x.memo ? '<div class="text full">' + richText(x.memo, p, size) + '</div>' : '') + (rest.length ? '<div class="photo-grid">' + rest.map(cell).join('') + '</div>' : '');
+  return (lead >= 0 ? '<div class="lead-photo">' + cell(lead) + '</div>' : '') + (key ? longText(x.memo, p, key, placed.length ? 14 : lines, size) : x.memo ? '<div class="text full' + mdCls(x.memo) + '">' + logText(x.memo, p, size) + '</div>' : '') + (rest.length ? '<div class="photo-grid">' + rest.map(cell).join('') + '</div>' : '');
 }
 function blogCard(x, ix) {
   var p = photosOf(x), id = esc(x.id);
@@ -1752,7 +1755,7 @@ function openLog(id) {
 function memoByHtml(x, p) {
   var runs = memoRuns(x.memo, x.memoBy, BY_CH[authorNo(x.author)] || '-'), who = runs.map(function(r) { return r.w; }).filter(function(w, i, a) { return w !== '-' && a.indexOf(w) === i; }).sort(), dn = dispNames();
   return (who.length > 1 ? '<p class="bylegend">' + who.map(function(w) { var n = BY_CH.indexOf(w); return '<span class="by' + n + '"><i></i>' + esc(dn[n - 1]) + '</span>'; }).join('') + '</p>' : '') +
-    '<div class="text full">' + runs.map(function(r) { return '<div class="by' + Math.max(0, BY_CH.indexOf(r.w)) + '">' + richText(r.t, p) + '</div>'; }).join('') + '</div>';
+    '<div class="text full' + mdCls(x.memo) + '">' + runs.map(function(r) { return '<div class="by' + Math.max(0, BY_CH.indexOf(r.w)) + '">' + (hasMd(x.memo) ? mdHtml(r.t, p) : richText(r.t, p)) + '</div>'; }).join('') + '</div>';
 }
 ACT.logTrash = function(el) { var id = el.closest('[data-id]').dataset.id; closeSheet(); trashItem('log', id); };
 ACT.logEdit = function(el) { var id = el.closest('[data-id]').dataset.id; closeSheet(); openLogForm({ id: id }); };
@@ -1876,7 +1879,7 @@ function drawLogForm() {
     (c.scores.length ? sec('項目別の評価', '<div class="scores">' + c.scores.map(function(t, i) { var h = scoreHint(v.category, i); return '<div><span>' + esc(t) + (h ? '<small class="muted blk">5: ' + esc(h) + '</small>' : '') + '</span>' + scoreDots('s' + (i + 1)) + '</div>'; }).join('') + '</div>', '5 に近いほど良い') : '') +
     '<section class="fs" id="lfRating">' + rateSection() + '</section>' +
     sec('写真', '<div class="fphotos">' + ph.map(function(f, i) { return '<div>' + photoTag(f.p, 'thumb') + (f.kind === 'drafts' ? '<button type="button" class="e" data-act="phEdit" data-id="' + esc(f.key) + '" aria-label="写真' + (i + 1) + 'を編集">' + icon('edit') + '</button>' : '') + '<button type="button" class="n" data-act="lfMark" data-n="' + (i + 1) + '" aria-label="写真' + (i + 1) + 'を本文に入れる">本文へ ' + (i + 1) + '</button><button type="button" class="x" data-act="lfDel" data-kind="' + f.kind + '" data-key="' + esc(f.key) + '" aria-label="写真を外す">' + icon('close') + '</button></div>'; }).join('') + '<label>' + icon('camera') + '<input type="file" accept="image/*" multiple data-change="lfFile" aria-label="写真を選ぶ"></label></div>' + (ph.length ? '<p class="muted hint">「本文へ」を押すと、感想・メモのカーソルの位置に写真が入ります（写真→文章→写真の順に並べられます）。鉛筆を押すと、回転・切り抜き・明るさなどを直せます</p>' : '') + '<div id="lfGps">' + gpsHint() + '</div>', '位置情報は取り除いて保存') +
-    sec('感想・メモ', '<div class="pwrite"><textarea name="memo" rows="5" data-input="lfMemo" aria-label="感想・メモ" placeholder="感想・メモ（# でタグ）">' + esc(v.memo) + '</textarea><div class="hashsug" role="listbox" hidden></div></div>' + pinChips() + '<div class="row lftools"><button type="button" class="btn small" data-act="hashKey">' + icon('hash') + 'タグ</button>' + (c.recipe ? '<button type="button" class="btn small" data-act="lfRecipe">レシピのひな形</button>' : '') + '</div>', '# を押すと、使ったタグが並びます') +
+    sec('感想・メモ', '<div class="pwrite"><textarea name="memo" rows="5" data-input="lfMemo" aria-label="感想・メモ" placeholder="感想・メモ（# でタグ）">' + esc(v.memo) + '</textarea><div class="hashsug" role="listbox" hidden></div></div>' + pinChips() + mdTools('memo') + '<div class="row lftools"><button type="button" class="btn small" data-act="hashKey">' + icon('hash') + 'タグ</button>' + (c.recipe ? '<button type="button" class="btn small" data-act="lfRecipe">レシピのひな形</button>' : '') + '</div>', '# を押すと使ったタグが並びます。「## 」で見出し、「- 」で箇条書き、「|」で区切ると表になります') +
     '<section class="fs"><button type="button" class="moreh" data-act="lfMore" aria-expanded="' + !!LF.more + '"><h3>日時・場所・投稿者</h3><span class="muted ell" id="lfSum">' + esc(lfSummary()) + '</span>' + icon(LF.more ? 'up' : 'down') + '</button>' + (LF.more ? '<div class="two"><input type="datetime-local" name="timestamp" value="' + esc(normDate(v.timestamp).replace(' ', 'T').slice(0, 16)) + '" data-input="lf" aria-label="日時"><select name="author" data-change="lf" aria-label="投稿者">' + options(nameOpts(), v.author) + '</select></div><div class="row"><input name="address" value="' + esc(v.address) + '" data-input="lf" placeholder="住所・場所（空ならタイトルで調べます）" aria-label="場所"><button type="button" class="btn small" data-act="lfGeo">調べる</button></div>' : '') + '</section>' +
     '<div class="form-foot stick">' + (LF.isNew ? '<button type="button" class="btn danger" data-act="lfDiscard">消す</button>' : '') + '<button type="submit" class="btn primary">' + (LF.isNew ? '記録する' : '保存') + '</button></div>';
   drawPinChips($('logForm').elements.memo);
@@ -3739,19 +3742,24 @@ function wikiTable(rows) {
   return '<div class="wtable"><table><thead><tr>' + head.map(function(t) { return '<th>' + esc(t) + '</th>'; }).join('') + '</tr></thead><tbody>' + body.map(function(r) { return '<tr>' + head.map(function(_, i) { return '<td>' + cell(r[i] || '') + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>' +
     (Object.keys(cnt).length ? '<p class="wsum">担当の数　' + [1, 2, 3].filter(function(w) { return cnt[w]; }).map(function(w) { return '<span class="wwho w' + w + '">' + esc(w === 3 ? 'ふたり' : dn[w - 1]) + '</span> ' + cnt[w]; }).join('・') + '</p>' : '');
 }
-function wikiHtml(body) {
+function wikiHtml(body) { return mdHtml(body, [], '', true); }
+// 書式つきの本文（手帖とログで共通）。photos を渡すと [写真N] をその位置に出す。check = チェックを押して付け外しできる（手帖だけ）
+var MD_LINE = /^(#{2,3}\s+\S|[-*]\s+\S|\d+[.．)]\s+\S|\[( |x|X)?\]\s)/;
+function hasMd(text) { return String(text || '').split('\n').some(function(l) { var t = l.trim(); return MD_LINE.test(t) || isTableLine(t); }); }
+function mdHtml(body, photos, size, check) {
+  var rt = function(t) { return richText(t, photos || [], size); };
   var lines = String(body || '').split('\n'), h = '', list = '', i = 0, m;
   var close = function() { if (list) { h += '</' + list + '>'; list = ''; } };
   var open = function(t) { if (list !== t) { close(); h += '<' + t + ' class="wl">'; list = t; } };
   while (i < lines.length) {
     var l = lines[i], t = l.trim();
     if (isTableLine(t)) { close(); var rows = []; while (i < lines.length && isTableLine(lines[i].trim())) rows.push(lines[i++]); h += wikiTable(rows); continue; }
-    if ((m = /^(#{2,3})\s+(.+)$/.exec(t))) { close(); h += m[1].length === 2 ? '<h3 class="wh">' + richText(m[2], []) + '</h3>' : '<h4 class="wh">' + richText(m[2], []) + '</h4>'; }
-    else if ((m = /^\[( |x|X)?\]\s*(.*)$/.exec(t))) { close(); var on = !!m[1] && m[1] !== ' '; h += '<button type="button" class="wck' + (on ? ' on' : '') + '" data-act="wikiCheck" data-line="' + i + '" aria-pressed="' + on + '"><i>' + icon('check') + '</i><span>' + richText(m[2], []) + '</span></button>'; }
-    else if ((m = /^[-・*]\s+(.*)$/.exec(t))) { open('ul'); h += '<li>' + richText(m[1], []) + '</li>'; }
-    else if ((m = /^\d+[.．)]\s+(.*)$/.exec(t))) { open('ol'); h += '<li>' + richText(m[1], []) + '</li>'; }
+    if ((m = /^(#{2,3})\s+(.+)$/.exec(t))) { close(); h += m[1].length === 2 ? '<h3 class="wh">' + rt(m[2]) + '</h3>' : '<h4 class="wh">' + rt(m[2]) + '</h4>'; }
+    else if ((m = /^\[( |x|X)?\]\s*(.*)$/.exec(t))) { close(); var on = !!m[1] && m[1] !== ' '; h += check ? '<button type="button" class="wck' + (on ? ' on' : '') + '" data-act="wikiCheck" data-line="' + i + '" aria-pressed="' + on + '"><i>' + icon('check') + '</i><span>' + rt(m[2]) + '</span></button>' : '<div class="wck still' + (on ? ' on' : '') + '"><i>' + icon('check') + '</i><span>' + rt(m[2]) + '</span></div>'; }
+    else if ((m = /^[-・*]\s+(.*)$/.exec(t))) { open('ul'); h += '<li>' + rt(m[1]) + '</li>'; }
+    else if ((m = /^\d+[.．)]\s+(.*)$/.exec(t))) { open('ol'); h += '<li>' + rt(m[1]) + '</li>'; }
     else if (!t) { close(); h += '<div class="wsp"></div>'; }
-    else { close(); h += '<p>' + richText(l, []) + '</p>'; }
+    else { close(); h += '<p>' + rt(l) + '</p>'; }
     i++;
   }
   close();
@@ -3828,18 +3836,23 @@ function wikiForm(x, preset) {
   openSheet(x ? 'ページを編集' : 'ページを作る', '<form class="form wform" data-submit="wikiSave" id="wikiForm">' +
     '<label><span>題名</span><input name="title" value="' + esc(v.title) + '" required maxlength="60" placeholder="例: 家事の分担" autocomplete="off"></label>' +
     '<label><span>分類</span><select name="section">' + options(secs, wikiSec(v)) + '</select></label>' +
-    '<div><div class="row wtools"><span class="lbl grow">本文</span>' + [['## ', '見出し'], ['- ', '箇条書き'], ['[ ] ', 'チェック'], ['項目 | 担当 | メモ\n', '表']].map(function(b) { return '<button type="button" class="btn small" data-act="wikiIns" data-v="' + esc(b[0]) + '">' + b[1] + '</button>'; }).join('') + '</div>' +
+    '<div><span class="lbl">本文</span>' +
     '<textarea name="body" rows="14" aria-label="本文" placeholder="## 見出し&#10;- 箇条書き&#10;[ ] チェック&#10;家事 | 担当（表は | で区切る）">' + esc(v.body) + '</textarea>' +
     '<p class="muted hint">「## 」で見出し、「- 」で箇条書き、「[ ] 」でチェック（見るときに押して付け外し）、「|」で区切ると表になります。表の「担当」の列に名前を書くと、人ごとの数を出します。</p></div>' +
-    '<div class="form-foot stick"><button type="button" class="btn" data-act="closeSheet">やめる</button><button type="submit" class="btn primary">保存</button></div></form>', { form: 'wikiForm', save: '保存', onClose: function() { WF = null; } });
+    '<div class="form-foot stick wfoot">' + mdTools('body', true) + '<div class="row wbtns"><button type="button" class="btn" data-act="closeSheet">やめる</button><button type="submit" class="btn primary">保存</button></div></div></form>', { form: 'wikiForm', save: '保存', onClose: function() { WF = null; } });
   if (!x) topSheet().querySelector('[name=' + (v.title ? 'body' : 'title') + ']').focus();
+}
+// 書式のボタン（手帖のページとログの本文で共通）。ta = 入れる先の textarea の name
+function mdTools(ta, table) {
+  return '<div class="row wtools" role="toolbar" aria-label="書式">' + [['## ', '見出し'], ['- ', '箇条書き'], ['1. ', '番号'], ['[ ] ', 'チェック']].concat(table ? [['項目 | 担当 | メモ\n', '表']] : [['項目 | メモ\n', '表']]).map(function(b) { return '<button type="button" class="btn small" data-act="wikiIns" data-ta="' + ta + '" data-v="' + esc(b[0]) + '">' + b[1] + '</button>'; }).join('') + '</div>';
 }
 // 書式の印をカーソルの行の頭に入れる（表はその位置に 1 行）
 ACT.wikiIns = function(el) {
-  var ta = el.form.elements.body, s = ta.selectionStart, v = ta.value, mark = el.dataset.v;
+  var ta = el.form.elements[el.dataset.ta || 'body'], s = ta.selectionStart, v = ta.value, mark = el.dataset.v;
   var head = v.lastIndexOf('\n', s - 1) + 1, ins = mark.indexOf('\n') >= 0 ? (s > head ? '\n' : '') + mark : mark, at = mark.indexOf('\n') >= 0 ? s : head;
   ta.value = v.slice(0, at) + ins + v.slice(at);
   ta.focus(); ta.setSelectionRange(s + ins.length, s + ins.length);
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
 };
 SUBMIT.wikiSave = function(f) {
   var val = { title: f.elements.title.value.trim().slice(0, 60), section: f.elements.section.value, body: f.elements.body.value.replace(/\s+$/, '') };
