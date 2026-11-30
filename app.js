@@ -3757,7 +3757,7 @@ function mdHtml(body, photos, size, check) {
     if ((m = /^(#{2,3})\s+(.+)$/.exec(t))) { close(); h += m[1].length === 2 ? '<h3 class="wh">' + rt(m[2]) + '</h3>' : '<h4 class="wh">' + rt(m[2]) + '</h4>'; }
     else if ((m = /^\[( |x|X)?\]\s*(.*)$/.exec(t))) { close(); var on = !!m[1] && m[1] !== ' '; h += check ? '<button type="button" class="wck' + (on ? ' on' : '') + '" data-act="wikiCheck" data-line="' + i + '" aria-pressed="' + on + '"><i>' + icon('check') + '</i><span>' + rt(m[2]) + '</span></button>' : '<div class="wck still' + (on ? ' on' : '') + '"><i>' + icon('check') + '</i><span>' + rt(m[2]) + '</span></div>'; }
     else if ((m = /^[-・*]\s+(.*)$/.exec(t))) { open('ul'); h += '<li>' + rt(m[1]) + '</li>'; }
-    else if ((m = /^\d+[.．)]\s+(.*)$/.exec(t))) { open('ol'); h += '<li>' + rt(m[1]) + '</li>'; }
+    else if ((m = /^(\d+)[.．)]\s+(.*)$/.exec(t))) { if (list !== 'ol' && m[1] !== '1') { close(); h += '<ol class="wl" start="' + Number(m[1]) + '">'; list = 'ol'; } else open('ol'); h += '<li>' + rt(m[2]) + '</li>'; }
     else if (!t) { close(); h += '<div class="wsp"></div>'; }
     else { close(); h += '<p>' + rt(l) + '</p>'; }
     i++;
@@ -3844,15 +3844,42 @@ function wikiForm(x, preset) {
 }
 // 書式のボタン（手帖のページとログの本文で共通）。ta = 入れる先の textarea の name
 function mdTools(ta, table) {
-  return '<div class="row wtools" role="toolbar" aria-label="書式">' + [['## ', '見出し'], ['- ', '箇条書き'], ['1. ', '番号'], ['[ ] ', 'チェック']].concat(table ? [['項目 | 担当 | メモ\n', '表']] : [['項目 | メモ\n', '表']]).map(function(b) { return '<button type="button" class="btn small" data-act="wikiIns" data-ta="' + ta + '" data-v="' + esc(b[0]) + '">' + b[1] + '</button>'; }).join('') + '</div>';
+  return '<div class="row wtools" role="toolbar" aria-label="書式"><button type="button" class="btn small" data-act="mdDate" data-ta="' + ta + '">日付</button>' + [['## ', '見出し'], ['- ', '箇条書き'], ['1. ', '番号'], ['[ ] ', 'チェック']].concat(table ? [['項目 | 担当 | メモ\n', '表']] : [['項目 | メモ\n', '表']]).map(function(b) { return '<button type="button" class="btn small" data-act="wikiIns" data-ta="' + ta + '" data-v="' + esc(b[0]) + '">' + b[1] + '</button>'; }).join('') + '</div>';
 }
-// 書式の印をカーソルの行の頭に入れる（表はその位置に 1 行）
-ACT.wikiIns = function(el) {
-  var ta = el.form.elements[el.dataset.ta || 'body'], s = ta.selectionStart, v = ta.value, mark = el.dataset.v;
-  var head = v.lastIndexOf('\n', s - 1) + 1, ins = mark.indexOf('\n') >= 0 ? (s > head ? '\n' : '') + mark : mark, at = mark.indexOf('\n') >= 0 ? s : head;
-  ta.value = v.slice(0, at) + ins + v.slice(at);
-  ta.focus(); ta.setSelectionRange(s + ins.length, s + ins.length);
+// 書式の印をカーソルの行の頭に入れる（表・日付はその位置に 1 行）
+ACT.wikiIns = function(el) { mdInsert(el.form.elements[el.dataset.ta || 'body'], el.dataset.v); };
+// すでに印がある行は入れ替える。番号は前の行の続き（1. → 2. → 3.）
+var MD_HEAD = /^(#{2,3}\s+|[-*・]\s+|\d+[.．)]\s+|\[( |x|X)?\]\s*)/;
+function mdApply(v, s, mark) {
+  var head = v.lastIndexOf('\n', s - 1) + 1;
+  if (mark.indexOf('\n') >= 0) { var ins = (s > head ? '\n' : '') + mark; return { v: v.slice(0, s) + ins + v.slice(s), s: s + ins.length }; }
+  if (mark === '1. ') mark = nextNum(v, head) + '. ';
+  var end = v.indexOf('\n', head), line = v.slice(head, end < 0 ? v.length : end), old = (MD_HEAD.exec(line) || [''])[0];
+  return { v: v.slice(0, head) + mark + v.slice(head + old.length), s: Math.max(head + mark.length, s - old.length + mark.length) };
+}
+// 前の行が番号つきならその次の番号（空いた行のあとは 1 から）
+function nextNum(v, head) { if (!head) return 1; var prev = v.slice(v.lastIndexOf('\n', head - 2) + 1, head - 1), m = /^\s*(\d+)[.．)]\s/.exec(prev); return m ? Number(m[1]) + 1 : 1; }
+function mdInsert(ta, mark) {
+  var r = mdApply(ta.value, ta.selectionStart, mark);
+  ta.value = r.v; ta.focus(); ta.setSelectionRange(r.s, r.s);
   ta.dispatchEvent(new Event('input', { bubbles: true }));
+}
+// 日付の見出し（## 11/30（月））。上に日付の見出しがあればその翌日（旅行の 2 日目・3 日目…）、なければ base（ログの日付・手帖は今日）
+var WDAY = '日月火水木金土';
+function dateHead(d) { return '## ' + (d.getMonth() + 1) + '/' + d.getDate() + '（' + WDAY[d.getDay()] + '）'; }
+function nextDate(before, base) {
+  var re = /(\d{1,2})\/(\d{1,2})（[日月火水木金土]）/g, m, last = null;
+  while ((m = re.exec(before)) !== null) last = m;
+  if (!last) return new Date(base.getFullYear(), base.getMonth(), base.getDate());
+  var d = new Date(base.getFullYear(), Number(last[1]) - 1, Number(last[2]));
+  if (d - base > 183 * 864e5) d.setFullYear(d.getFullYear() - 1); else if (base - d > 183 * 864e5) d.setFullYear(d.getFullYear() + 1);
+  d.setDate(d.getDate() + 1); return d;
+}
+ACT.mdDate = function(el) {
+  var ta = el.form.elements[el.dataset.ta || 'body'], ts = el.form.elements.timestamp ? el.form.elements.timestamp.value : el.dataset.ta === 'memo' && LF ? LF.v.timestamp : '';
+  var base = ts ? new Date(String(ts).slice(0, 10).replace(/-/g, '/')) : new Date();
+  if (isNaN(base)) base = new Date();
+  mdInsert(ta, dateHead(nextDate(ta.value.slice(0, ta.selectionStart), base)) + '\n');
 };
 SUBMIT.wikiSave = function(f) {
   var val = { title: f.elements.title.value.trim().slice(0, 60), section: f.elements.section.value, body: f.elements.body.value.replace(/\s+$/, '') };
