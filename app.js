@@ -2204,8 +2204,10 @@ function dueInfo(due, now) {
   var d = toDate(due);
   if (!d) return null;
   var t = now || new Date(), days = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(t.getFullYear(), t.getMonth(), t.getDate())) / 864e5);
-  return { days: days, short: days < 0 ? '終了' : days === 0 ? '今日' : days <= 14 ? 'あと' + days + '日' : (d.getMonth() + 1) + '/' + d.getDate(), cls: days < 0 ? 'over' : days <= 7 ? 'soon' : '', label: days < 0 ? '終了（' + (d.getMonth() + 1) + '/' + d.getDate() + '）' : days === 0 ? '今日まで' : days === 1 ? '明日まで' : days <= 14 ? 'あと' + days + '日（' + (d.getMonth() + 1) + '/' + d.getDate() + '）' : (d.getFullYear() === t.getFullYear() ? '' : d.getFullYear() + '/') + (d.getMonth() + 1) + '/' + d.getDate() + 'まで' };
+  return { days: days, short: days < 0 ? '終了' : days === 0 ? '今日' : days <= 14 ? 'あと' + days + '日' : (d.getMonth() + 1) + '/' + d.getDate(), cls: days < 0 ? 'over' : days === 0 ? 'soon today' : days <= 7 ? 'soon' : '', label: days < 0 ? '終了（' + (d.getMonth() + 1) + '/' + d.getDate() + '）' : days === 0 ? '今日まで' : days === 1 ? '明日まで' : days <= 14 ? 'あと' + days + '日（' + (d.getMonth() + 1) + '/' + d.getDate() + '）' : (d.getFullYear() === t.getFullYear() ? '' : d.getFullYear() + '/') + (d.getMonth() + 1) + '/' + d.getDate() + 'まで' };
 }
+// 期限の札（時計の印＋残り日数と日付）。7 日以内は色を付け、当日は太く
+function dueBadge(d) { return d ? '<span class="pill due ' + d.cls + '">' + icon('clock') + esc(d.label) + '</span>' : ''; }
 function filteredNotes() {
   var l = notes().filter(function(n) {
     if (n.parent) return false;
@@ -2275,8 +2277,8 @@ function postHtml(n, replies) {
   var me = store.st.server.me, k = esc(n.key), d = dueInfo(n.due), mine = me && isLiked(n.x['like' + me.n]), other = me && isLiked(n.x['like' + (3 - me.n)]), url = safeUrl(n.url), open = MV.open[n.key], thread = MV.thread[n.key];
   var who = n.mutual ? '両想い' : other && !mine ? dispNames()[2 - me.n] + 'が気になる' : mine ? '気になる' : '';
   var tags = n.tags.filter(function(t) { return t !== WANT_TAG; }), shown = viewText(n.text); // タグはいつも右に小さく
-  return '<article class="post' + (n.done ? ' is-done' : '') + '" data-type="' + n.type + '" data-id="' + esc(n.id) + '">' + ava(n.author) + '<div class="pmain">' +
-    '<div class="phead"><b>' + esc(dispName(n.author)) + '</b><span class="muted">' + esc(postWhen(n.created || n.date)) + '</span>' + (n.pinned ? icon('pin') : '') + (n.done ? '<span class="pill okp">' + (n.want ? '叶った' : '完了') + '</span>' : '') + (n._pending ? '<span class="muted">未送信</span>' : '') + (d ? '<span class="pill due ' + d.cls + '">' + esc(d.short) + '</span>' : '') + '</div>' +
+  return '<article class="post' + (n.done ? ' is-done' : '') + (n.pinned ? ' is-pin' : '') + '" data-type="' + n.type + '" data-id="' + esc(n.id) + '">' + ava(n.author) + '<div class="pmain">' +
+    '<div class="phead"><b>' + esc(dispName(n.author)) + '</b><span class="muted">' + esc(postWhen(n.created || n.date)) + '</span>' + (n.pinned ? '<span class="ppinned">' + icon('pin') + 'ピン留め</span>' : '') + (n.done ? '<span class="pill okp">' + (n.want ? '叶った' : '完了') + '</span>' : '') + (n._pending ? '<span class="muted">未送信</span>' : '') + '</div>' + (d && !n.done ? '<div class="pdue">' + dueBadge(d) + '</div>' : '') +
     (shown ? '<div class="ptext">' + richText(shown, photosOf(n.x), 'thumb') + '</div>' : '') + postPhotos(n) +
     (url && String(n.text).indexOf(url) < 0 ? '<a class="plink ell" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer"><b>' + esc(domainOf(url)) + '</b> <span class="muted">' + esc(url.replace(/^https?:\/\/(www\.)?[^\/]+/, '')) + '</span></a>' : '') +
     '<div class="pacts"><button type="button" class="pact" data-act="noteThread" data-key="' + k + '" aria-label="返信">' + icon('reply') + '<span>' + (replies.length || '') + '</span></button>' +

@@ -411,3 +411,9 @@ article.post.flash { background: var(--tint); transition: background .6s; }
 .stchip .cmark { width: 26px; height: 26px; font-size: calc(12px * var(--fz, 1)); }
 .stcol.buy { position: sticky; top: calc(66px + env(safe-area-inset-top)); max-height: calc(100vh - 210px); overflow-y: auto; } .stgo { margin-top: 6px; width: 100%; min-height: 40px; }
 .bitem > .grow { flex: 1 1 11em; }
+
+/* メモ: ピン留めは左の金茶の線と小さな札、期限は本文の上に時計つきの札 */
+.post.is-pin { box-shadow: inset 2px 0 0 var(--gold); padding-left: 10px; }
+.phead .ppinned { display: inline-flex; align-items: center; gap: 2px; font-size: calc(12px * var(--fz, 1)); color: var(--gold-d); white-space: nowrap; flex: none; } .phead .ppinned .ic { width: 12px; height: 12px; }
+.pdue { margin: 3px 0 1px; } .pdue .pill.due { display: inline-flex; gap: 4px; padding: 1px 9px 1px 7px; border: 1px solid var(--line2); color: var(--ink); font-size: calc(12.5px * var(--fz, 1)); margin: 0; } .pdue .pill.due .ic { width: 13px; height: 13px; }
+.pdue .pill.due.soon { color: var(--red); border-color: var(--red-soft); font-weight: 600; } .pdue .pill.due.today { border-color: var(--red); } .pdue .pill.due.over { color: var(--muted); opacity: 1; font-weight: 400; }
