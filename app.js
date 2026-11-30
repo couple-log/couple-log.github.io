@@ -2160,7 +2160,7 @@ function planBucket() {
   return '<div class="card"><div class="row between"><b>' + done + ' / ' + all.length + ' 達成</b><button type="button" class="sadd" data-act="bucketEdit">' + icon('plus') + '追加</button></div><div class="bar" style="margin-top:8px"><i style="width:' + (all.length ? Math.round(done / all.length * 100) : 0) + '%"></i></div></div><div class="filters"><select data-change="planF" data-k="bSort" aria-label="並べ替え">' + options([['num', '番号順'], ['category', 'カテゴリ別'], ['when', '時期順']], PV.bSort) + '</select><select data-change="planF" data-k="bCat" aria-label="カテゴリ">' + options([['', '全カテゴリ']].concat(BUCKET_CATS), PV.bCat) + '</select><select data-change="planF" data-k="bStatus" aria-label="状態">' + options([['all', 'すべて'], ['active', '未達成'], ['done', '達成済']], PV.bStatus) + '</select></div>' +
     (l.length ? '<div class="card list">' + l.map(function(b) {
       var d = isDone(b.status);
-      return '<div class="item" style="flex-wrap:wrap"><button type="button" class="ck ' + (d ? 'on' : '') + '" data-act="bucketDone" data-id="' + esc(b.id) + '" aria-label="達成" aria-pressed="' + d + '">' + icon('check') + '</button><div class="grow tap" data-act="bucketEdit" data-id="' + esc(b.id) + '"><div class="' + (d ? 'done-t' : '') + '"><span class="muted">' + esc(b.num || '') + '</span> ' + esc(b.title) + '</div><div class="muted">' + [b.category, b.when, d && b.doneDate ? '達成 ' + b.doneDate : ''].filter(Boolean).map(esc).join('・') + '</div></div><div class="row">' + pairLikes('bucket', b) + '</div></div>';
+      return '<div class="item bitem" style="flex-wrap:wrap"><button type="button" class="ck ' + (d ? 'on' : '') + '" data-act="bucketDone" data-id="' + esc(b.id) + '" aria-label="達成" aria-pressed="' + d + '">' + icon('check') + '</button><div class="grow tap" data-act="bucketEdit" data-id="' + esc(b.id) + '"><div class="' + (d ? 'done-t' : '') + '"><span class="muted">' + esc(b.num || '') + '</span> ' + esc(b.title) + '</div><div class="muted">' + [b.category, b.when, d && b.doneDate ? '達成 ' + b.doneDate : ''].filter(Boolean).map(esc).join('・') + '</div></div><div class="row">' + pairLikes('bucket', b) + '</div></div>';
     }).join('') + '</div>' : '<div class="empty">当てはまるものがありません</div>');
 }
 ACT.bucketDone = function(el) { var b = store.get('bucket', el.dataset.id), d = !isDone(b.status); store.patch('bucket', b.id, { status: d ? '達成済' : '未達成', doneDate: d ? ymd(new Date()) : '' }); };
@@ -3780,7 +3780,7 @@ ACT.wikiView = function(el) { setPref('wikiView', el.dataset.v); RENDER.wiki(); 
 RENDER.wiki = function() {
   if (prefs().wikiView !== 'pages') { $('main').innerHTML = wikiTabs('shop') + '<div id="stockBox">' + stockBoard() + '</div>'; return; }
   var secs = WIKI_SECTIONS.concat(wikiPages().map(wikiSec).filter(function(s) { return WIKI_SECTIONS.indexOf(s) < 0; })).filter(function(s, i, a) { return a.indexOf(s) === i && wikiPages().some(function(x) { return wikiSec(x) === s; }); });
-  $('main').innerHTML = wikiTabs('pages') + '<p class="muted whead">家事の分担やお金のルール、暮らしのコツを、ふたりでまとめておく場所です。</p>' +
+  $('main').innerHTML = wikiTabs('pages') + '<p class="muted wkhead">家事の分担やお金のルール、暮らしのコツを、ふたりでまとめておく場所です。</p>' +
     '<div class="row mfilter"><input type="search" class="grow" placeholder="手帖を検索" value="' + esc(WV.q) + '" data-input="wikiQ" aria-label="手帖を検索"><button type="button" class="btn primary small" data-act="wikiNew">' + icon('plus') + 'ページ</button></div>' +
     (secs.length > 1 ? tagStrip(['<button type="button" class="chip' + (WV.sec ? '' : ' on') + '" data-act="wikiSecF" data-v="">すべて</button>'].concat(secs.map(function(s) { return '<button type="button" class="chip' + (WV.sec === s ? ' on' : '') + '" data-act="wikiSecF" data-v="' + esc(s) + '">' + esc(s) + '</button>'; })).join('')) : '') +
     '<div id="wikiList"></div>';
@@ -3790,7 +3790,7 @@ RENDER.wikiList = function() {
   if (!$('wikiList')) return;
   var all = wikiPages(), l = all.filter(function(x) { return (!WV.sec || wikiSec(x) === WV.sec) && (!WV.q || matches([x.title, x.body, x.section].join(' '), WV.q)); });
   l.sort(function(a, b) { return String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')); });
-  var row = function(x) { return '<button type="button" class="wrow" data-act="wikiOpen" data-id="' + esc(x.id) + '"><span class="grow"><b class="ell blk">' + (wikiPinned(x) ? icon('pin') : '') + esc(x.title || '無題') + '</b><span class="muted ell blk">' + esc(wikiExcerpt(x.body) || '（本文なし）') + '</span></span><span class="muted wmeta">' + esc(wikiWho(x)) + '<br>' + esc(postWhen(dateKey(x.updatedAt || x.createdAt))) + '</span></button>'; };
+  var row = function(x) { return '<button type="button" class="wkrow" data-act="wikiOpen" data-id="' + esc(x.id) + '"><span class="grow"><b class="ell blk">' + (wikiPinned(x) ? icon('pin') : '') + esc(x.title || '無題') + '</b><span class="muted ell blk">' + esc(wikiExcerpt(x.body) || '（本文なし）') + '</span></span><span class="muted wmeta">' + esc(wikiWho(x)) + '<br>' + esc(postWhen(dateKey(x.updatedAt || x.createdAt))) + '</span></button>'; };
   var groups = [];
   if (WV.q || WV.sec) groups.push(['', l]);
   else {
@@ -3825,7 +3825,7 @@ ACT.wikiEdit = function(el) { var id = wikiId(el); closeSheet(); wikiForm(store.
 
 // ---- 書く ----
 ACT.wikiNew = function() {
-  openSheet('ページを作る', '<p class="muted">ひな形を選ぶと、書き方の見本が入った状態で始まります。</p><div class="wtpllist">' + WIKI_TPL.map(function(t, i) { return '<button type="button" class="wrow" data-act="wikiTpl" data-i="' + i + '"><span class="grow"><b class="blk">' + esc(t.name) + '</b><span class="muted ell blk">' + esc(i ? t.section + '・' + wikiExcerpt(tplText(t.body)) : '何も入っていないページ') + '</span></span></button>'; }).join('') + '</div>');
+  openSheet('ページを作る', '<p class="muted">ひな形を選ぶと、書き方の見本が入った状態で始まります。</p><div class="wtpllist">' + WIKI_TPL.map(function(t, i) { return '<button type="button" class="wkrow" data-act="wikiTpl" data-i="' + i + '"><span class="grow"><b class="blk">' + esc(t.name) + '</b><span class="muted ell blk">' + esc(i ? t.section + '・' + wikiExcerpt(tplText(t.body)) : '何も入っていないページ') + '</span></span></button>'; }).join('') + '</div>');
 };
 ACT.wikiTpl = function(el) { var t = WIKI_TPL[Number(el.dataset.i)] || WIKI_TPL[0]; if (APP.sheets.length) closeSheet(); wikiForm(null, { title: t.title, section: WV.sec || t.section, body: tplText(t.body) }); };
 var WF = null;
