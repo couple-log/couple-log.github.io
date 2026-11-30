@@ -165,9 +165,18 @@ var SAVE_FN = { log: 'saveLog', memo: 'saveMemo', goal: 'savePlan', holiday: 'sa
 var MAX_TRIES = 6;
 
 function emptyServer() {
-  var s = { me: null, names: ['1人目', '2人目'], settings: {}, tables: {}, col: {}, syncedAt: '' };
+  var s = { me: null, names: ['1人目', '2人目'], settings: {}, tables: {}, col: {}, syncedAt: '', syncKey: '', fullAt: 0 };
   TYPES.forEach(function(t) { s.tables[t] = {}; });
   return s;
+}
+
+// 差分同期: 前に受け取った時刻（サーバーの時計）から 10 分戻した時刻を since にする（同じ秒の書き込みや時計のずれを取りこぼさない）
+var SYNC_BACK = 10, FULL_EVERY = 864e5;
+function sinceOf(stamp) {
+  var m = /^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)(?::(\d\d))?$/.exec(String(stamp || ''));
+  if (!m) return '';
+  var d = new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5] - SYNC_BACK, +(m[6] || 0)), p = function(n) { return (n < 10 ? '0' : '') + n; };
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
 }
 
 // persist: {server(obj), queue(list), failed(list)}  call: (fn, arg) => Promise  now: () => ms
@@ -328,9 +337,13 @@ function createStore(deps) {
       .then(function() { if (deps.onIdle) deps.onIdle(); });
   }
 
+  // b.partial = 変わった行だけ（手元の控えに重ねる）。そうでなければ丸ごと入れ替える
+  function canMerge(b) { var o = st.server; return !!(b.partial && o && o.me && b.me && o.me.n === b.me.n && o.syncKey === b.syncKey); }
   function applyBundle(b) {
-    var s = emptyServer();
+    var s = emptyServer(), old = st.server, part = canMerge(b);
     s.me = b.me; s.names = b.names || s.names; s.settings = b.settings || {}; s.syncedAt = b.serverTime || '';
+    s.syncKey = b.syncKey || ''; s.fullAt = part ? old.fullAt : b.partial ? 0 : deps.now();
+    if (part) { TYPES.forEach(function(t) { Object.assign(s.tables[t], old.tables[t] || {}); }); Object.assign(s.col, old.col || {}); }
     TYPES.forEach(function(t) { ((b.tables || {})[t] || []).forEach(function(o) { s.tables[t][o.id] = o; }); });
     (b.collection || []).forEach(function(o) { s.col[o.kind + ':' + o.key] = o; });
     st.server = s;
@@ -339,12 +352,15 @@ function createStore(deps) {
   }
 
   // 先に送ってから取得する。取得中に送信が済んだ場合、その応答は古いので取り直す
-  function pull(retry) {
+  // ふだんは変わった行だけ。full = 全部（手で押した同期・1 日に 1 回・初回・人や見せ方が変わったとき）
+  function pull(full, retry) {
     return flush().then(function() {
       if (!deps.canCall()) return;
-      var mark = st.doneCount;
-      return deps.call('getBundle', {}).then(function(b) {
-        if (st.doneCount !== mark && (retry || 0) < 3) return pull((retry || 0) + 1);
+      var mark = st.doneCount, o = st.server;
+      var part = !full && o.syncKey && o.syncedAt && o.fullAt && deps.now() - o.fullAt < FULL_EVERY && sinceOf(o.syncedAt);
+      return deps.call('getBundle', part ? { since: sinceOf(o.syncedAt), key: o.syncKey } : {}).then(function(b) {
+        if (st.doneCount !== mark && (retry || 0) < 3) return pull(full, (retry || 0) + 1);
+        if (b.partial && !canMerge(b)) return (retry || 0) < 3 ? pull(true, (retry || 0) + 1) : null;
         return applyBundle(b);
       });
     });
@@ -1126,7 +1142,7 @@ function renderBadge() {
 function sync(manual) {
   if (APP.syncing) return APP.syncing;
   if (!canCall()) { renderBadge(); if (manual) toast(lsGet(KEY_TOKEN) ? '今は通信できません' : '接続トークンが未設定です'); return Promise.resolve(); }
-  APP.syncing = store.pull().then(function() { APP.syncError = ''; seedFavorite(); return uploadPhotos(); }).then(function() { return store.flush(); }).then(function() { if (manual) toast('最新の状態です'); }, function(e) { if (e.code !== 'NETWORK') APP.syncError = e.message; if (manual) toast(e.message); console.warn(e.message); })
+  APP.syncing = store.pull(!!manual).then(function() { APP.syncError = ''; seedFavorite(); return uploadPhotos(); }).then(function() { return store.flush(); }).then(function() { if (manual) toast('最新の状態です'); }, function(e) { if (e.code !== 'NETWORK') APP.syncError = e.message; if (manual) toast(e.message); console.warn(e.message); })
     .then(function() { APP.syncing = null; renderBadge(); });
   renderBadge();
   return APP.syncing;
