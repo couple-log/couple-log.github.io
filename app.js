@@ -143,7 +143,7 @@ var ICONS = {
   wthunder: 'M7.500 13.500h9.500a3.500 3.500 0 00.300-7 5.500 5.500 0 00-10.400 1.500A3 3 0 007.500 13.500zM13 14.500l-2.500 3.500h3.500l-2.500 3.500',
   reply: 'M4 5h16v11H10l-5 4v-4H4z', more: 'M5.5 12h.01M12 12h.01M18.5 12h.01', hash: 'M10 4L8 20M16 4l-2 16M5 9h15M4 15h15',
   bell: 'M6.5 16.5V11a5.500 5.500 0 0111 0v5.500l1.500 2h-14zM10 20.500a2 2 0 004 0',
-  book: 'M5 4.5A1.5 1.5 0 016.5 3H19v15H6.5A1.5 1.5 0 005 19.5zM5 19.5A1.5 1.5 0 006.5 21H19v-3M9 7h6M9 10.5h4', close: 'M6 6l12 12M18 6L6 18', down: 'M6 9l6 6 6-6', up: 'M6 15l6-6 6 6', edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', map: 'M9 4L3 6.500v13.500l6-2.500 6 2.500 6-2.500V4l-6 2.500zM9 4v13.500M15 6.500V20', heart: 'M12 20s-7.500-4.600-9-9.500C2 7 4.500 4.500 7.500 4.500c2 0 3.500 1.200 4.500 2.700 1-1.500 2.500-2.700 4.500-2.700 3 0 5.500 2.500 4.500 6C19.500 15.400 12 20 12 20z', check: 'M5 12.500l4.500 4.500L19 7.500', pin: 'M9 3h6l-1 6 4 4H6l4-4zM12 13v8', clock: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l3.500 2', left: 'M15 5l-7 7 7 7', right: 'M9 5l7 7-7 7', camera: 'M4 8h4l1.500-3h5L16 8h4v11H4zM12 16.500a3.500 3.500 0 100-7 3.500 3.500 0 000 7z'
+  link: 'M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1', book: 'M5 4.5A1.5 1.5 0 016.5 3H19v15H6.5A1.5 1.5 0 005 19.5zM5 19.5A1.5 1.5 0 006.5 21H19v-3M9 7h6M9 10.5h4', close: 'M6 6l12 12M18 6L6 18', down: 'M6 9l6 6 6-6', up: 'M6 15l6-6 6 6', edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', map: 'M9 4L3 6.500v13.500l6-2.500 6 2.500 6-2.500V4l-6 2.500zM9 4v13.500M15 6.500V20', heart: 'M12 20s-7.500-4.600-9-9.500C2 7 4.500 4.500 7.500 4.500c2 0 3.500 1.200 4.500 2.700 1-1.500 2.500-2.700 4.500-2.700 3 0 5.500 2.500 4.500 6C19.500 15.400 12 20 12 20z', check: 'M5 12.500l4.500 4.500L19 7.500', pin: 'M9 3h6l-1 6 4 4H6l4-4zM12 13v8', clock: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l3.500 2', left: 'M15 5l-7 7 7 7', right: 'M9 5l7 7-7 7', camera: 'M4 8h4l1.500-3h5L16 8h4v11H4zM12 16.500a3.500 3.500 0 100-7 3.500 3.500 0 000 7z'
 };
 function icon(n) { return '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="' + ICONS[n] + '"/></svg>'; }
 // 共有で届いた題名・本文・URL を分ける
@@ -3856,6 +3856,7 @@ SUBMIT.wikiSave = function(f) {
 // 品目はシート「ストック」の 1 行（ふたりが同時に別の札を動かしてもぶつからない）
 // 札を押すと「ある」⇔「買う」。買い物の画面では、買えたものを押すと「ある」に戻る
 // need = '1' で買うもの。needAt = 動かした時刻。changedBy = 動かした人（GAS が入れる）
+// item = いつもの商品（銘柄・種類）。url = ネットで買う所（買い物の画面から開く。同じ物を買えるように）
 // ============================================================
 var STOCK_GROUPS = ['冷蔵', '野菜・果物', '肉・魚', '主食・乾物', '調味料', '飲み物', '日用品', 'その他'];
 var STOCK_COLOR = { '冷蔵': 4, '野菜・果物': 5, '肉・魚': 1, '主食・乾物': 2, '調味料': 3, '飲み物': 6, '日用品': 0, 'その他': 7 };
@@ -3890,12 +3891,15 @@ function stockGroups(list) {
 function shopText(list, now) {
   var need = stockSort(list.filter(stockNeed)), d = now || new Date();
   if (!need.length) return '';
-  return '買うもの（' + (d.getMonth() + 1) + '/' + d.getDate() + '）\n' + need.map(function(x) { return '・' + x.name + (x.memo ? '（' + x.memo + '）' : ''); }).join('\n');
+  return '買うもの（' + (d.getMonth() + 1) + '/' + d.getDate() + '）\n' + need.map(function(x) { var u = stockUrl(x), s = [x.item, x.memo].filter(Boolean).join('・'); return '・' + x.name + (s ? '（' + s + '）' : '') + (u ? '\n　' + u : ''); }).join('\n');
 }
+function stockUrl(x) { var u = safeUrl(x && x.url); return /^https?:\/\/[^\s<>"]+$/i.test(u) ? u : ''; }
+function stockSub(x) { return [x.item, x.memo].filter(Boolean).join('・'); }
+function stockLink(x, cls) { var u = stockUrl(x); return u ? '<a class="btn small ' + (cls || '') + '" href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">' + icon('link') + esc(domainOf(u) || '開く') + '</a>' : ''; }
 function stockMark(x) { return String(x.mark || x.name || '・').slice(0, 2); }
 function stockChip(x) {
   var c = STOCK_COLOR[stockGroup(x)], n = stockNeed(x);
-  return '<button type="button" class="stchip' + (n ? ' need' : '') + '" ' + (SV.edit ? 'data-act="stockEdit"' : 'data-act="stockFlip"') + ' data-id="' + esc(x.id) + '" aria-pressed="' + n + '" aria-label="' + esc(x.name) + (n ? '（買う）' : '（ある）') + '"><i class="cmark pin-' + (c === undefined ? 7 : c) + '">' + esc(stockMark(x)) + '</i><span class="grow"><b>' + esc(x.name) + '</b>' + (x.memo ? '<small>' + esc(x.memo) + '</small>' : '') + '</span>' + (SV.edit ? icon('edit') : '') + '</button>';
+  return '<button type="button" class="stchip' + (n ? ' need' : '') + '" ' + (SV.edit ? 'data-act="stockEdit"' : 'data-act="stockFlip"') + ' data-id="' + esc(x.id) + '" aria-pressed="' + n + '" aria-label="' + esc(x.name) + (n ? '（買う）' : '（ある）') + '"><i class="cmark pin-' + (c === undefined ? 7 : c) + '">' + esc(stockMark(x)) + '</i><span class="grow"><b>' + esc(x.name) + '</b>' + (stockSub(x) ? '<small>' + esc(stockSub(x)) + '</small>' : '') + '</span>' + (SV.edit ? icon('edit') : stockUrl(x) ? '<i class="stnet" title="ネットで買う所あり">' + icon('link') + '</i>' : '') + '</button>';
 }
 
 // ---- ボード（手帖のタブの「買い物」） ----
@@ -3925,7 +3929,7 @@ ACT.stockShop = function() { openSheet('買い物', '<div id="shopBox">' + shopH
 function shopHtml() {
   var need = stockItems().filter(stockNeed);
   if (!need.length) return '<p class="muted gempty">買うものはもうありません。</p><div class="form-foot stick"><button type="button" class="btn primary" data-act="closeSheet">閉じる</button></div>';
-  return '<p class="muted">買えたものを押すと「ある」に戻ります。</p>' + stockGroups(need).map(function(g) { return '<h3 class="wgh">' + esc(g[0]) + '<small>' + g[1].length + '</small></h3><div class="wlist">' + g[1].map(function(x) { return '<button type="button" class="strow" data-act="stockGot" data-id="' + esc(x.id) + '"><i class="stck">' + icon('check') + '</i><span class="grow"><b>' + esc(x.name) + '</b>' + (x.memo ? '<small class="muted blk">' + esc(x.memo) + '</small>' : '') + '</span></button>'; }).join('') + '</div>'; }).join('') +
+  return '<p class="muted">買えたものを押すと「ある」に戻ります。</p>' + stockGroups(need).map(function(g) { return '<h3 class="wgh">' + esc(g[0]) + '<small>' + g[1].length + '</small></h3><div class="wlist">' + g[1].map(function(x) { return '<div class="stline"><button type="button" class="strow" data-act="stockGot" data-id="' + esc(x.id) + '"><i class="stck">' + icon('check') + '</i><span class="grow"><b>' + esc(x.name) + '</b>' + (stockSub(x) ? '<small class="muted blk">' + esc(stockSub(x)) + '</small>' : '') + '</span></button>' + stockLink(x) + '</div>'; }).join('') + '</div>'; }).join('') +
     '<div class="form-foot stick"><button type="button" class="btn" data-act="stockCopy">文字でコピー</button><button type="button" class="btn primary" data-act="closeSheet">閉じる</button></div>';
 }
 ACT.stockGot = function(el) {
@@ -3944,17 +3948,22 @@ ACT.stockCopy = function() {
 // ---- 品目を足す・直す ----
 var SE = null;
 ACT.stockEdit = function(el) {
-  var x = el.dataset.id ? store.get('stock', el.dataset.id) : null, v = x || { name: '', mark: '', group: STOCK_GROUPS[0], memo: '' };
+  var x = el.dataset.id ? store.get('stock', el.dataset.id) : null, v = x || { name: '', mark: '', group: STOCK_GROUPS[0], memo: '', item: '', url: '' };
   SE = { x: x };
   openSheet(x ? '品目を直す' : '品目を足す', '<form class="form" data-submit="stockSave" id="stockForm">' +
     '<div class="two"><label><span>名前</span><input name="name" value="' + esc(v.name) + '" required maxlength="20" placeholder="例: 牛乳" autocomplete="off"></label><label><span>札の印（1〜2 文字）</span><input name="mark" value="' + esc(v.mark || '') + '" maxlength="2" placeholder="例: 乳" autocomplete="off"></label></div>' +
     '<label><span>売り場</span><select name="group">' + options(STOCK_GROUPS, stockGroup(v)) + '</select></label>' +
-    '<label><span>ひとこと（数・銘柄など）</span><input name="memo" value="' + esc(v.memo || '') + '" maxlength="30" placeholder="例: 2 本・いつもの" autocomplete="off"></label>' +
+    '<label><span>ひとこと（数など）</span><input name="memo" value="' + esc(v.memo || '') + '" maxlength="30" placeholder="例: 2 本" autocomplete="off"></label>' +
+    '<label><span>いつもの商品（銘柄・種類・香りなど）</span><input name="item" value="' + esc(v.item || '') + '" maxlength="60" placeholder="例: ○○ シャンプー 詰め替え 400ml" autocomplete="off"></label>' +
+    '<label><span>ネットで買う所の URL</span><input name="url" type="url" inputmode="url" value="' + esc(v.url || '') + '" maxlength="1000" placeholder="商品のページを貼り付け" autocomplete="off"></label>' +
+    (x && stockUrl(x) ? '<div class="row">' + stockLink(x) + '</div>' : '') +
     '<div class="form-foot stick">' + (x ? '<button type="button" class="btn danger" data-act="stockDel">消す</button>' : '') + '<button type="button" class="btn" data-act="closeSheet">やめる</button><button type="submit" class="btn primary">保存</button></div></form>', { form: 'stockForm', save: '保存', focus: x ? '' : '[name=name]' });
 };
 SUBMIT.stockSave = function(f) {
-  var e = f.elements, val = { name: e.name.value.trim().slice(0, 20), mark: e.mark.value.trim().slice(0, 2), group: e.group.value, memo: e.memo.value.trim().slice(0, 30) };
+  var e = f.elements, val = { name: e.name.value.trim().slice(0, 20), mark: e.mark.value.trim().slice(0, 2), group: e.group.value, memo: e.memo.value.trim().slice(0, 30), item: e.namedItem('item').value.trim().slice(0, 60), url: e.url.value.trim() ? stockUrl({ url: e.url.value.trim() }) : '' };
   if (!val.name) { toast('名前を入れてください'); return; }
+  if (e.url.value.trim() && !val.url) { toast('URL は https:// で始まる形で入れてください'); return; }
+  if (val.url.length > 1000) { toast('URL が長すぎます'); return; }
   if (!SE.x && stockItems().some(function(x) { return x.name === val.name; })) { toast('同じ名前の品目があります'); return; }
   if (SE.x) saveEdited('stock', SE.x, val); else { val.need = ''; store.add('stock', val); }
   closeSheet(); drawStock(); toast('保存しました');

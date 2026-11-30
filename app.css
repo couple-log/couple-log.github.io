@@ -400,5 +400,7 @@ article.post.flash { background: var(--tint); transition: background .6s; }
 .stchip.need { border-color: var(--accent); background: var(--card); } .stchip.need b { color: var(--ink2); font-weight: 600; }
 .stfoot { gap: 8px; margin: 12px 0 4px; } .stfoot .btn .ic { width: 14px; height: 14px; }
 .strow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 50px; padding: 6px 2px; text-align: left; border-bottom: 1px solid var(--line); } .strow b { font-size: calc(15px * var(--fz, 1)); font-weight: 500; } .stck { width: 24px; height: 24px; flex: none; border: 1.5px solid var(--line2); border-radius: 50%; display: grid; place-items: center; color: transparent; } .stck .ic { width: 14px; height: 14px; stroke-width: 2.6; } .strow.got .stck { background: var(--accent); border-color: var(--accent); color: #fff; } .strow.got b { color: var(--muted); text-decoration: line-through; }
+.stline { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); } .stline .strow { border-bottom: 0; flex: 1; min-width: 0; } .stline > .btn { flex: none; max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .btn .ic + * , .btn > .ic { flex: none; }
+.stnet { flex: none; color: var(--accent); } .stnet .ic { width: 13px; height: 13px; }
 .stchip .cmark { width: 26px; height: 26px; font-size: calc(12px * var(--fz, 1)); }
 .stcol.buy { position: sticky; top: calc(66px + env(safe-area-inset-top)); max-height: calc(100vh - 210px); overflow-y: auto; } .stgo { margin-top: 6px; width: 100%; min-height: 40px; }
