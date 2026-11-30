@@ -3848,17 +3848,28 @@ function mdTools(ta, table) {
 }
 // 書式の印をカーソルの行の頭に入れる（表・日付はその位置に 1 行）
 ACT.wikiIns = function(el) { mdInsert(el.form.elements[el.dataset.ta || 'body'], el.dataset.v); };
-// すでに印がある行は入れ替える。番号は前の行の続き（1. → 2. → 3.）
+// すでに印がある行は入れ替える。番号は同じ見出しの中で通し（1. → 2. → 3.。間に文章があっても続く）
+// 文章を書いた箇条書き・番号・チェックの行で同じボタンを押すと、次の行に次の項目を始める
 var MD_HEAD = /^(#{2,3}\s+|[-*・]\s+|\d+[.．)]\s+|\[( |x|X)?\]\s*)/;
+var MD_KIND = function(t) { return /^\d/.test(t) ? 'num' : /^\[/.test(t) ? 'check' : /^#/.test(t) ? 'head' : t ? 'list' : ''; };
 function mdApply(v, s, mark) {
   var head = v.lastIndexOf('\n', s - 1) + 1;
   if (mark.indexOf('\n') >= 0) { var ins = (s > head ? '\n' : '') + mark; return { v: v.slice(0, s) + ins + v.slice(s), s: s + ins.length }; }
-  if (mark === '1. ') mark = nextNum(v, head) + '. ';
-  var end = v.indexOf('\n', head), line = v.slice(head, end < 0 ? v.length : end), old = (MD_HEAD.exec(line) || [''])[0];
+  var end = v.indexOf('\n', head); if (end < 0) end = v.length;
+  var line = v.slice(head, end), old = (MD_HEAD.exec(line) || [''])[0], kind = MD_KIND(mark);
+  if (kind !== 'head' && MD_KIND(old) === kind && line.slice(old.length).trim()) {
+    var next = kind === 'num' ? nextNum(v.slice(0, end) + '\n', end + 1) + '. ' : kind === 'check' ? '[ ] ' : mark;
+    return { v: v.slice(0, end) + '\n' + next + v.slice(end), s: end + 1 + next.length };
+  }
+  if (kind === 'num') mark = nextNum(v, head) + '. ';
   return { v: v.slice(0, head) + mark + v.slice(head + old.length), s: Math.max(head + mark.length, s - old.length + mark.length) };
 }
-// 前の行が番号つきならその次の番号（空いた行のあとは 1 から）
-function nextNum(v, head) { if (!head) return 1; var prev = v.slice(v.lastIndexOf('\n', head - 2) + 1, head - 1), m = /^\s*(\d+)[.．)]\s/.exec(prev); return m ? Number(m[1]) + 1 : 1; }
+// head より上を見出しまでさかのぼり、最後の番号の次（なければ 1）
+function nextNum(v, head) {
+  var lines = v.slice(0, head).split('\n'); lines.pop();
+  for (var i = lines.length - 1; i >= 0; i--) { var t = lines[i].trim(), m = /^(\d+)[.．)]\s/.exec(t); if (m) return Number(m[1]) + 1; if (/^#{2,3}\s/.test(t)) break; }
+  return 1;
+}
 function mdInsert(ta, mark) {
   var r = mdApply(ta.value, ta.selectionStart, mark);
   ta.value = r.v; ta.focus(); ta.setSelectionRange(r.s, r.s);
